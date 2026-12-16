@@ -115,15 +115,22 @@ service cloud.firestore {
 
     function isValidCompany(data) {
       return data.keys().hasAll([
-          'name', 'currencySymbol', 'inviteCode', 'ownerId', 'memberUids', 'createdAt', 'updatedAt'
+          'name', 'currencySymbol', 'inviteCode', 'ownerId', 'memberUids',
+          'sectorCode', 'customSectorTitle', 'customSectorTagline',
+          'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'name', 'currencySymbol', 'inviteCode', 'ownerId', 'memberUids', 'createdAt', 'updatedAt'
+          'name', 'currencySymbol', 'inviteCode', 'ownerId', 'memberUids',
+          'sectorCode', 'customSectorTitle', 'customSectorTagline',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidText(data.name, 1, 120) &&
         isValidText(data.currencySymbol, 1, 16) &&
         isValidId(data.inviteCode) &&
         isValidId(data.ownerId) &&
+        isValidText(data.sectorCode, 2, 48) &&
+        isValidText(data.customSectorTitle, 0, 100) &&
+        isValidText(data.customSectorTagline, 0, 160) &&
         data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 200 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -245,11 +252,13 @@ service cloud.firestore {
     function isValidEquipment(data, companyId) {
       return data.keys().hasAll([
           'name', 'code', 'category', 'status', 'assignedSiteName',
-          'nextMaintenanceDate', 'hourlyCost', 'companyId', 'updatedBy', 'createdAt', 'updatedAt'
+          'nextMaintenanceDate', 'hourlyCost', 'imageUri',
+          'companyId', 'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
           'name', 'code', 'category', 'status', 'assignedSiteName',
-          'nextMaintenanceDate', 'hourlyCost', 'companyId', 'updatedBy', 'createdAt', 'updatedAt'
+          'nextMaintenanceDate', 'hourlyCost', 'imageUri',
+          'companyId', 'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
         hasValidCompanyMeta(data, companyId) &&
         isValidText(data.name, 1, 140) &&
@@ -258,7 +267,8 @@ service cloud.firestore {
         isValidText(data.status, 1, 40) &&
         isValidText(data.assignedSiteName, 0, 140) &&
         isValidText(data.nextMaintenanceDate, 0, 32) &&
-        isValidNonNegativeNumber(data.hourlyCost);
+        isValidNonNegativeNumber(data.hourlyCost) &&
+        isValidText(data.imageUri, 0, 500);
     }
 
     function isValidEquipmentFault(data, companyId) {

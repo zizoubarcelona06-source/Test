@@ -2,6 +2,7 @@ package com.example.ui.screens.finance
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,7 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,6 +60,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.localization.LocalAppStrings
+import com.example.core.security.RolePermissionPolicy
+import com.example.core.security.RolePermissions
 import com.example.core.util.Formatters
 import com.example.data.local.entity.BtpConstants
 import com.example.data.local.entity.ClientEntity
@@ -96,10 +101,20 @@ fun FinanceHubScreen(
     onSaveClient: (ClientEntity) -> Unit,
     onDeleteClient: (ClientEntity) -> Unit,
     onSaveSupplier: (SupplierEntity) -> Unit,
-    onDeleteSupplier: (SupplierEntity) -> Unit
+    onDeleteSupplier: (SupplierEntity) -> Unit,
+    partnerTypeTab: Int = 0,
+    onPartnerTypeTabChange: (Int) -> Unit = {},
+    permissions: RolePermissions = RolePermissionPolicy.permissionsFor("مدير عام"),
+    expensesListState: LazyListState = rememberLazyListState(),
+    invoicesListState: LazyListState = rememberLazyListState(),
+    clientsListState: LazyListState = rememberLazyListState(),
+    suppliersListState: LazyListState = rememberLazyListState(),
+    onOpenExpenseDetail: (ExpenseEntity) -> Unit = {},
+    onOpenInvoiceDetail: (InvoiceEntity) -> Unit = {},
+    onOpenClientDetail: (ClientEntity) -> Unit = {},
+    onOpenSupplierDetail: (SupplierEntity) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
-    var partnerTypeTab by remember { mutableIntStateOf(0) } // 0 = Clients, 1 = Suppliers
 
     var editingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var showExpenseDialog by remember { mutableStateOf(false) }
@@ -128,34 +143,36 @@ fun FinanceHubScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    when (selectedSubTab) {
-                        0 -> {
-                            editingExpense = null
-                            showExpenseDialog = true
-                        }
-                        1 -> {
-                            editingInvoice = null
-                            showInvoiceDialog = true
-                        }
-                        else -> {
-                            if (partnerTypeTab == 0) {
-                                editingClient = null
-                                showClientDialog = true
-                            } else {
-                                editingSupplier = null
-                                showSupplierDialog = true
+            if (permissions.canAddExpense) {
+                FloatingActionButton(
+                    onClick = {
+                        when (selectedSubTab) {
+                            0 -> {
+                                editingExpense = null
+                                showExpenseDialog = true
+                            }
+                            1 -> {
+                                editingInvoice = null
+                                showInvoiceDialog = true
+                            }
+                            else -> {
+                                if (partnerTypeTab == 0) {
+                                    editingClient = null
+                                    showClientDialog = true
+                                } else {
+                                    editingSupplier = null
+                                    showSupplierDialog = true
+                                }
                             }
                         }
-                    }
-                },
-                containerColor = AmberSecondary,
-                contentColor = Color.White,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.testTag("finance_fab_add")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = strings.addNew)
+                    },
+                    containerColor = AmberSecondary,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.testTag("finance_fab_add")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = strings.addNew)
+                }
             }
         }
     ) { innerPadding ->
@@ -318,7 +335,7 @@ fun FinanceHubScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = partnerTypeTab == 0,
-                        onClick = { partnerTypeTab = 0 },
+                        onClick = { onPartnerTypeTabChange(0) },
                         label = { Text("${strings.clientsLabel} (${uiState.clients.size})") },
                         shape = RoundedCornerShape(50),
                         colors = FilterChipDefaults.filterChipColors(
@@ -328,7 +345,7 @@ fun FinanceHubScreen(
                     )
                     FilterChip(
                         selected = partnerTypeTab == 1,
-                        onClick = { partnerTypeTab = 1 },
+                        onClick = { onPartnerTypeTabChange(1) },
                         label = { Text("${strings.suppliersLabel} (${uiState.suppliers.size})") },
                         shape = RoundedCornerShape(50),
                         colors = FilterChipDefaults.filterChipColors(
@@ -349,19 +366,22 @@ fun FinanceHubScreen(
                                 icon = Icons.Outlined.AccountBalanceWallet,
                                 title = strings.emptyExpensesTitle,
                                 subtitle = strings.emptyExpensesSub,
-                                actionLabel = strings.addExpense,
-                                onAction = {
-                                    editingExpense = null
-                                    showExpenseDialog = true
-                                }
+                                actionLabel = if (permissions.canAddExpense) strings.addExpense else null,
+                                onAction = if (permissions.canAddExpense) {
+                                    {
+                                        editingExpense = null
+                                        showExpenseDialog = true
+                                    }
+                                } else null
                             )
                         } else if (twoColumns) {
                             val rows = uiState.expenses.chunked(2)
                             LazyColumn(
+                                state = expensesListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(rows) { rowItems ->
+                                items(rows, key = { it.first().id }) { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -370,6 +390,8 @@ fun FinanceHubScreen(
                                             ExpenseCard(
                                                 expense = exp,
                                                 currency = currency,
+                                                canModify = permissions.canAddExpense,
+                                                onClick = { onOpenExpenseDetail(exp) },
                                                 onEdit = {
                                                     editingExpense = exp
                                                     showExpenseDialog = true
@@ -384,6 +406,7 @@ fun FinanceHubScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = expensesListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -391,6 +414,8 @@ fun FinanceHubScreen(
                                     ExpenseCard(
                                         expense = exp,
                                         currency = currency,
+                                        canModify = permissions.canAddExpense,
+                                        onClick = { onOpenExpenseDetail(exp) },
                                         onEdit = {
                                             editingExpense = exp
                                             showExpenseDialog = true
@@ -407,19 +432,22 @@ fun FinanceHubScreen(
                                 icon = Icons.AutoMirrored.Outlined.ReceiptLong,
                                 title = strings.emptyInvoicesTitle,
                                 subtitle = strings.emptyInvoicesSub,
-                                actionLabel = strings.addInvoice,
-                                onAction = {
-                                    editingInvoice = null
-                                    showInvoiceDialog = true
-                                }
+                                actionLabel = if (permissions.canAddExpense) strings.addInvoice else null,
+                                onAction = if (permissions.canAddExpense) {
+                                    {
+                                        editingInvoice = null
+                                        showInvoiceDialog = true
+                                    }
+                                } else null
                             )
                         } else if (twoColumns) {
                             val rows = uiState.invoices.chunked(2)
                             LazyColumn(
+                                state = invoicesListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(rows) { rowItems ->
+                                items(rows, key = { it.first().id }) { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -428,6 +456,8 @@ fun FinanceHubScreen(
                                             InvoiceCard(
                                                 invoice = inv,
                                                 currency = currency,
+                                                canModify = permissions.canAddExpense,
+                                                onClick = { onOpenInvoiceDetail(inv) },
                                                 onRecordPayment = { payingInvoice = inv },
                                                 onEdit = {
                                                     editingInvoice = inv
@@ -443,6 +473,7 @@ fun FinanceHubScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = invoicesListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -450,6 +481,8 @@ fun FinanceHubScreen(
                                     InvoiceCard(
                                         invoice = inv,
                                         currency = currency,
+                                        canModify = permissions.canAddExpense,
+                                        onClick = { onOpenInvoiceDetail(inv) },
                                         onRecordPayment = { payingInvoice = inv },
                                         onEdit = {
                                             editingInvoice = inv
@@ -468,19 +501,22 @@ fun FinanceHubScreen(
                                     icon = Icons.Outlined.Storefront,
                                     title = strings.emptyClientsTitle,
                                     subtitle = strings.emptyClientsSub,
-                                    actionLabel = strings.addClient,
-                                    onAction = {
-                                        editingClient = null
-                                        showClientDialog = true
-                                    }
+                                    actionLabel = if (permissions.canAddExpense) strings.addClient else null,
+                                    onAction = if (permissions.canAddExpense) {
+                                        {
+                                            editingClient = null
+                                            showClientDialog = true
+                                        }
+                                    } else null
                                 )
                             } else if (twoColumns) {
                                 val rows = uiState.clients.chunked(2)
                                 LazyColumn(
+                                    state = clientsListState,
                                     contentPadding = PaddingValues(bottom = 84.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    items(rows) { rowItems ->
+                                    items(rows, key = { it.first().id }) { rowItems ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -488,6 +524,8 @@ fun FinanceHubScreen(
                                             rowItems.forEach { client ->
                                                 ClientCard(
                                                     client = client,
+                                                    canModify = permissions.canAddExpense,
+                                                    onClick = { onOpenClientDetail(client) },
                                                     onEdit = {
                                                         editingClient = client
                                                         showClientDialog = true
@@ -502,12 +540,15 @@ fun FinanceHubScreen(
                                 }
                             } else {
                                 LazyColumn(
+                                    state = clientsListState,
                                     contentPadding = PaddingValues(bottom = 84.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(uiState.clients, key = { it.id }) { client ->
                                         ClientCard(
                                             client = client,
+                                            canModify = permissions.canAddExpense,
+                                            onClick = { onOpenClientDetail(client) },
                                             onEdit = {
                                                 editingClient = client
                                                 showClientDialog = true
@@ -523,19 +564,22 @@ fun FinanceHubScreen(
                                     icon = Icons.Outlined.LocalShipping,
                                     title = strings.emptySuppliersTitle,
                                     subtitle = strings.emptySuppliersSub,
-                                    actionLabel = strings.addSupplier,
-                                    onAction = {
-                                        editingSupplier = null
-                                        showSupplierDialog = true
-                                    }
+                                    actionLabel = if (permissions.canAddExpense) strings.addSupplier else null,
+                                    onAction = if (permissions.canAddExpense) {
+                                        {
+                                            editingSupplier = null
+                                            showSupplierDialog = true
+                                        }
+                                    } else null
                                 )
                             } else if (twoColumns) {
                                 val rows = uiState.suppliers.chunked(2)
                                 LazyColumn(
+                                    state = suppliersListState,
                                     contentPadding = PaddingValues(bottom = 84.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    items(rows) { rowItems ->
+                                    items(rows, key = { it.first().id }) { rowItems ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -544,6 +588,8 @@ fun FinanceHubScreen(
                                                 SupplierCard(
                                                     supplier = supplier,
                                                     currency = currency,
+                                                    canModify = permissions.canAddExpense,
+                                                    onClick = { onOpenSupplierDetail(supplier) },
                                                     onEdit = {
                                                         editingSupplier = supplier
                                                         showSupplierDialog = true
@@ -558,6 +604,7 @@ fun FinanceHubScreen(
                                 }
                             } else {
                                 LazyColumn(
+                                    state = suppliersListState,
                                     contentPadding = PaddingValues(bottom = 84.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
@@ -565,6 +612,8 @@ fun FinanceHubScreen(
                                         SupplierCard(
                                             supplier = supplier,
                                             currency = currency,
+                                            canModify = permissions.canAddExpense,
+                                            onClick = { onOpenSupplierDetail(supplier) },
                                             onEdit = {
                                                 editingSupplier = supplier
                                                 showSupplierDialog = true
@@ -693,6 +742,8 @@ fun FinanceHubScreen(
 private fun ExpenseCard(
     expense: ExpenseEntity,
     currency: String,
+    canModify: Boolean,
+    onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -702,7 +753,11 @@ private fun ExpenseCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("expense_card_${expense.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -754,7 +809,9 @@ private fun ExpenseCard(
                     StatusChip(label = expense.category)
                     StatusChip(label = expense.paymentMethod)
                 }
-                ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                if (canModify) {
+                    ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                }
             }
         }
     }
@@ -764,6 +821,8 @@ private fun ExpenseCard(
 private fun InvoiceCard(
     invoice: InvoiceEntity,
     currency: String,
+    canModify: Boolean,
+    onClick: () -> Unit,
     onRecordPayment: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -776,7 +835,11 @@ private fun InvoiceCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("invoice_card_${invoice.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -846,20 +909,22 @@ private fun InvoiceCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (invoice.remainingAmount > 0) {
-                        OutlinedButton(
-                            onClick = onRecordPayment,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.65f)),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Default.Payments, contentDescription = null, tint = AmberSecondary)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(strings.paymentBtn, style = MaterialTheme.typography.labelMedium, color = AmberSecondary, fontWeight = FontWeight.Bold)
+                if (canModify) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (invoice.remainingAmount > 0) {
+                            OutlinedButton(
+                                onClick = onRecordPayment,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.65f)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Default.Payments, contentDescription = null, tint = AmberSecondary)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(strings.paymentBtn, style = MaterialTheme.typography.labelMedium, color = AmberSecondary, fontWeight = FontWeight.Bold)
+                            }
                         }
+                        ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
                     }
-                    ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
                 }
             }
         }
@@ -869,6 +934,8 @@ private fun InvoiceCard(
 @Composable
 private fun ClientCard(
     client: ClientEntity,
+    canModify: Boolean,
+    onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -879,7 +946,11 @@ private fun ClientCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("client_card_${client.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -902,7 +973,9 @@ private fun ClientCard(
                         Text(client.companyName, style = MaterialTheme.typography.bodySmall, color = AmberSecondary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                if (canModify) {
+                    ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                }
             }
             Text("${strings.phonePrefix} ${client.phone} • ${client.email}", style = MaterialTheme.typography.bodySmall)
             Text("${strings.addressPrefix} ${client.address} • NIF: ${client.taxId}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -914,6 +987,8 @@ private fun ClientCard(
 private fun SupplierCard(
     supplier: SupplierEntity,
     currency: String,
+    canModify: Boolean,
+    onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -924,7 +999,11 @@ private fun SupplierCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("supplier_card_${supplier.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -947,7 +1026,9 @@ private fun SupplierCard(
                         StatusChip(label = supplier.category)
                     }
                 }
-                ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                if (canModify) {
+                    ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                }
             }
             Text("${strings.phonePrefix} ${supplier.phone} • ${supplier.address}", style = MaterialTheme.typography.bodySmall)
             Text(

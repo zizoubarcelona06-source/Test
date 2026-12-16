@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,16 +19,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,15 +42,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.localization.cloudStringsFor
+import com.example.core.sector.SectorCatalog
+import com.example.core.sector.SectorProfile
 import com.example.core.sync.SyncState
 import com.example.core.sync.SyncStatusSnapshot
 import com.example.data.local.entity.UserAccountEntity
@@ -69,6 +78,11 @@ fun BtpTopNavigationBar(
     unreadNotificationsCount: Int,
     pendingTasksCount: Int,
     syncSnapshot: SyncStatusSnapshot,
+    sectorProfile: SectorProfile = SectorCatalog.resolve("BTP", currentLanguage),
+    showBackButton: Boolean = false,
+    onBackClick: () -> Unit = {},
+    onOpenCompanySwitcher: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onOpenChat: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -80,14 +94,27 @@ fun BtpTopNavigationBar(
     onLogout: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val cs = cloudStringsFor(currentLanguage)
     val tb = strings.topBar
+
+    val headerGradient = Brush.horizontalGradient(
+        colors = listOf(
+            Color(0xFF062054),
+            sectorProfile.primaryColor,
+            Color(0xFF0A2E75)
+        )
+    )
 
     Surface(
         color = NavyPrimary,
         shadowElevation = 6.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(headerGradient)
+        ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -97,23 +124,40 @@ fun BtpTopNavigationBar(
                 val isWide = maxWidth >= 700.dp
 
                 if (isWide) {
-                    // Single executive row on Tablets & Desktops
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        BrandIdentityCluster(
+                        if (showBackButton) {
+                            IconButton(
+                                onClick = onBackClick,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .testTag("topbar_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = cs.backLabel,
+                                    tint = AmberBright
+                                )
+                            }
+                        }
+                        BrandAndCompanySwitcherCluster(
                             sectionTitle = sectionTitle,
                             companyName = companyName,
-                            modifier = Modifier.weight(1.1f)
+                            sectorProfile = sectorProfile,
+                            onOpenCompanySwitcher = onOpenCompanySwitcher,
+                            modifier = Modifier.weight(1.25f)
                         )
 
                         GlobalSearchTriggerPill(
                             hint = tb.globalSearchTitle,
                             onClick = onOpenGlobalSearch,
                             modifier = Modifier
-                                .weight(1.0f)
+                                .weight(0.75f)
                                 .testTag("topbar_search_button")
                         )
 
@@ -162,6 +206,7 @@ fun BtpTopNavigationBar(
                             LanguageChipButton(
                                 language = currentLanguage,
                                 contentDescription = strings.chooseLanguage,
+                                showFullName = true,
                                 onClick = onOpenLanguagePicker
                             )
 
@@ -169,8 +214,19 @@ fun BtpTopNavigationBar(
                                 user = currentUser,
                                 roleTranslated = tb.translateRole(currentUser?.role.orEmpty()),
                                 onClick = onOpenProfile,
-                                showName = true
+                                showName = false
                             )
+
+                            IconButton(
+                                onClick = onOpenSettings,
+                                modifier = Modifier.testTag("topbar_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = strings.companyThemeSettingsTitle,
+                                    tint = Color.White.copy(alpha = 0.9f)
+                                )
+                            }
 
                             IconButton(
                                 onClick = onLogout,
@@ -179,13 +235,12 @@ fun BtpTopNavigationBar(
                                 Icon(
                                     imageVector = Icons.Default.Lock,
                                     contentDescription = strings.lockAndLogoutDesc,
-                                    tint = Color.White.copy(alpha = 0.88f)
+                                    tint = Color.White.copy(alpha = 0.9f)
                                 )
                             }
                         }
                     }
                 } else {
-                    // Clean two-row ergonomic layout on Phones
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -195,9 +250,29 @@ fun BtpTopNavigationBar(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            BrandIdentityCluster(
+                            if (showBackButton) {
+                                IconButton(
+                                    onClick = onBackClick,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .testTag("topbar_back_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = cs.backLabel,
+                                        tint = AmberBright,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            BrandAndCompanySwitcherCluster(
                                 sectionTitle = sectionTitle,
                                 companyName = companyName,
+                                sectorProfile = sectorProfile,
+                                onOpenCompanySwitcher = onOpenCompanySwitcher,
                                 modifier = Modifier.weight(1f)
                             )
 
@@ -213,6 +288,7 @@ fun BtpTopNavigationBar(
                                 LanguageChipButton(
                                     language = currentLanguage,
                                     contentDescription = strings.chooseLanguage,
+                                    showFullName = false,
                                     onClick = onOpenLanguagePicker
                                 )
                                 UserProfileChip(
@@ -277,26 +353,43 @@ fun BtpTopNavigationBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp)
-                    .background(AmberSecondary)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(AmberSecondary, AmberBright, AmberSecondary)
+                        )
+                    )
             )
         }
     }
 }
 
 @Composable
-private fun BrandIdentityCluster(
+private fun BrandAndCompanySwitcherCluster(
     sectionTitle: String,
     companyName: String,
+    sectorProfile: SectorProfile,
+    onOpenCompanySwitcher: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
     ) {
-        BtpBrandEmblem(size = 36.dp, onDarkBackground = true, showBadgeFrame = false)
+        Image(
+            painter = painterResource(id = sectorProfile.emblemRes),
+            contentDescription = sectorProfile.displayName,
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.14f))
+                .padding(4.dp)
+        )
         Spacer(modifier = Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
                     text = "BTP Manager",
                     style = MaterialTheme.typography.titleMedium,
@@ -306,11 +399,12 @@ private fun BrandIdentityCluster(
                     overflow = TextOverflow.Ellipsis
                 )
                 Surface(
-                    color = Color.White.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(6.dp)
+                    color = sectorProfile.secondaryColor.copy(alpha = 0.25f),
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(0.75.dp, AmberBright.copy(alpha = 0.55f))
                 ) {
                     Text(
-                        text = sectionTitle,
+                        text = sectorProfile.shortBadge,
                         style = MaterialTheme.typography.labelSmall,
                         color = AmberBright,
                         fontWeight = FontWeight.Bold,
@@ -320,13 +414,37 @@ private fun BrandIdentityCluster(
                     )
                 }
             }
-            Text(
-                text = companyName,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.72f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Surface(
+                color = Color.White.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenCompanySwitcher)
+                    .testTag("topbar_company_switcher_pill")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "$companyName • $sectionTitle",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.92f),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = AmberBright,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -340,9 +458,9 @@ private fun GlobalSearchTriggerPill(
     Surface(
         color = NavyPrimaryDark.copy(alpha = 0.65f),
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
         modifier = modifier
-            .height(42.dp)
+            .height(40.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
@@ -362,7 +480,7 @@ private fun GlobalSearchTriggerPill(
             Text(
                 text = hint,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.78f),
+                color = Color.White.copy(alpha = 0.8f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -380,7 +498,7 @@ private fun QuickActionPillButton(
         color = AmberSecondary,
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
-            .height(42.dp)
+            .height(40.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .testTag("topbar_quick_actions_button")
@@ -521,12 +639,13 @@ private fun SyncStatusPillButton(
 private fun LanguageChipButton(
     language: AppLanguage,
     contentDescription: String,
+    showFullName: Boolean,
     onClick: () -> Unit
 ) {
     Surface(
-        color = Color.White.copy(alpha = 0.12f),
+        color = Color.White.copy(alpha = 0.14f),
         shape = RoundedCornerShape(50),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
         modifier = Modifier
             .height(36.dp)
             .clip(RoundedCornerShape(50))
@@ -534,7 +653,7 @@ private fun LanguageChipButton(
             .testTag("dashboard_language_button")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(horizontal = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -545,10 +664,17 @@ private fun LanguageChipButton(
                 modifier = Modifier.size(16.dp)
             )
             Text(
-                text = language.code.uppercase(),
+                text = if (showFullName) language.nativeName else language.code.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color.White
+                color = Color.White,
+                maxLines = 1
+            )
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.8f),
+                modifier = Modifier.size(14.dp)
             )
         }
     }

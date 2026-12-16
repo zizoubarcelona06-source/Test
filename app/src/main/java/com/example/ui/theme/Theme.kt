@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.core.localization.AppLanguage
+import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.stringsFor
 
@@ -85,7 +86,8 @@ fun BtpManagerTheme(
 
     CompositionLocalProvider(
         LocalLayoutDirection provides layoutDirection,
-        LocalAppStrings provides appStrings
+        LocalAppStrings provides appStrings,
+        LocalAppLanguage provides language
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

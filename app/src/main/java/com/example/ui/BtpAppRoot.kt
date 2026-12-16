@@ -1,9 +1,14 @@
 package com.example.ui
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -12,31 +17,50 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Domain
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PrecisionManufacturing
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -53,9 +77,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,12 +94,31 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.BtpApplication
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.localization.cloudStringsFor
+import com.example.core.navigation.BtpBackOutcome
+import com.example.core.navigation.BtpNavOutcome
+import com.example.core.navigation.BtpNavigationController
+import com.example.core.navigation.DetailEntityType
+import com.example.core.navigation.NavRoute
+import com.example.core.navigation.buildBreadcrumbs
+import com.example.core.navigation.routeShortLabel
+import com.example.core.sector.CustomSectorSpec
+import com.example.core.sector.SectorCatalog
+import com.example.core.sector.SectorProfile
+import com.example.core.security.RolePermissions
+import com.example.core.sync.SyncState
 import com.example.ui.components.BtpBrandEmblem
+import com.example.ui.components.BtpExitConfirmationDialog
+import com.example.ui.components.BtpInnerNavigationStrip
+import com.example.ui.components.BtpRestrictedAccessScreen
 import com.example.ui.components.BtpTopNavigationBar
 import com.example.ui.components.LanguagePickerDialog
+import com.example.ui.screens.auth.CloudWorkspaceDialog
+import com.example.ui.screens.auth.CompanySwitcherDialog
 import com.example.ui.screens.auth.LoginScreen
 import com.example.ui.screens.dashboard.BtpDestinationTab
 import com.example.ui.screens.dashboard.DashboardScreen
+import com.example.ui.screens.details.BtpEntityDetailScreen
 import com.example.ui.screens.finance.ExpenseFormDialog
 import com.example.ui.screens.finance.FinanceHubScreen
 import com.example.ui.screens.projects.ProjectFormDialog
@@ -90,9 +138,12 @@ import com.example.ui.screens.topbar.SyncStatusDialog
 import com.example.ui.screens.topbar.TasksCenterDialog
 import com.example.ui.screens.topbar.UserProfileDialog
 import com.example.ui.screens.topbar.notificationTargetTab
+import com.example.ui.theme.AmberBright
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.BtpManagerTheme
 import com.example.ui.theme.NavyPrimaryDark
+import com.example.ui.theme.StatusDanger
+import com.example.ui.theme.StatusSuccess
 import com.example.viewmodel.AuthViewModel
 import com.example.viewmodel.BtpViewModelFactory
 import com.example.viewmodel.DashboardViewModel
@@ -129,13 +180,35 @@ fun BtpAppRoot(application: BtpApplication) {
     val authState by authViewModel.uiState.collectAsStateWithLifecycle()
     val preferences by authViewModel.preferences.collectAsStateWithLifecycle()
     val allUsers by authViewModel.allUsers.collectAsStateWithLifecycle()
+    val workspaceState by authViewModel.workspaceState.collectAsStateWithLifecycle()
+    val companyMembers by authViewModel.companyMembers.collectAsStateWithLifecycle()
+    val companyWorkspaces by authViewModel.companyWorkspaces.collectAsStateWithLifecycle()
+    val customSectors by authViewModel.customSectors.collectAsStateWithLifecycle()
+    val workspaceBannerDismissed by authViewModel.workspaceBannerDismissed.collectAsStateWithLifecycle()
 
     val isDark = preferences.darkThemeOverride ?: isSystemInDarkTheme()
     val activeLangCode = authState.currentUser?.preferredLanguageCode ?: preferences.languageCode
     val currentLanguage = AppLanguage.fromCode(activeLangCode)
 
+    val activeCustomSpec = remember(customSectors, preferences.activeSectorCode) {
+        customSectors.firstOrNull { it.code.equals(preferences.activeSectorCode, ignoreCase = true) }?.let {
+            CustomSectorSpec(
+                code = it.code,
+                displayName = it.displayName,
+                tagline = it.tagline,
+                baseTemplateCode = it.baseTemplateCode,
+                primaryColorHex = it.primaryColorHex,
+                accentColorHex = it.accentColorHex
+            )
+        }
+    }
+    val sectorProfile = remember(preferences.activeSectorCode, currentLanguage, activeCustomSpec) {
+        SectorCatalog.resolve(preferences.activeSectorCode, currentLanguage, activeCustomSpec)
+    }
+
     BtpManagerTheme(darkTheme = isDark, language = currentLanguage) {
         val strings = LocalAppStrings.current
+        val cs = remember(currentLanguage) { cloudStringsFor(currentLanguage) }
         val mainNavItems = remember(strings) {
             listOf(
                 NavItem(BtpDestinationTab.DASHBOARD, strings.navDashboard, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
@@ -169,6 +242,8 @@ fun BtpAppRoot(application: BtpApplication) {
                     onSelectLanguage = authViewModel::setLanguage,
                     onLogin = authViewModel::login,
                     onLoginDemo = authViewModel::loginDemo,
+                    onGoogleSignIn = authViewModel::signInWithGoogle,
+                    onAttemptAutoSignIn = authViewModel::attemptAutoSignIn,
                     onClearError = authViewModel::clearMessages
                 )
             }
@@ -214,13 +289,36 @@ fun BtpAppRoot(application: BtpApplication) {
                 val syncSnapshot by topBarViewModel.syncSnapshot.collectAsStateWithLifecycle()
                 val syncOutbox by topBarViewModel.syncOutbox.collectAsStateWithLifecycle()
 
-                var currentTab by rememberSaveable { mutableStateOf(BtpDestinationTab.DASHBOARD) }
-                var projectsSubTab by rememberSaveable { mutableIntStateOf(0) }
-                var resourcesSubTab by rememberSaveable { mutableIntStateOf(0) }
-                var financeSubTab by rememberSaveable { mutableIntStateOf(0) }
-                var reportsSubTab by rememberSaveable { mutableIntStateOf(0) }
+                val navController = rememberSaveable(saver = BtpNavigationController.Saver) {
+                    BtpNavigationController()
+                }
+                val currentRoute = navController.currentRoute
+                val currentTab = currentRoute.tab
+                val projectsSubTab = if (currentTab == BtpDestinationTab.PROJECTS) currentRoute.subTab else 0
+                val resourcesSubTab = if (currentTab == BtpDestinationTab.RESOURCES) currentRoute.subTab else 0
+                val financeSubTab = if (currentTab == BtpDestinationTab.FINANCE) currentRoute.subTab else 0
+                val reportsSubTab = if (currentTab == BtpDestinationTab.REPORTS) currentRoute.subTab else 0
+
+                // Preserve LazyListState scroll positions across tab switches & detail navigation
+                val dashboardListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val projectsListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val sitesListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val tasksListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val employeesListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val equipmentListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val materialsListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val expensesListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val invoicesListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val clientsListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val suppliersListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val reportsListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                val securityListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
                 var activeSheet by rememberSaveable { mutableStateOf(ActiveTopBarSheet.NONE) }
+                var showCompanySwitcherDialog by remember { mutableStateOf(false) }
+                var showCloudWorkspaceDialog by remember { mutableStateOf(false) }
+                var showExitConfirmDialog by remember { mutableStateOf(false) }
+
                 var showQuickWorkerDialog by remember { mutableStateOf(false) }
                 var showQuickProjectDialog by remember { mutableStateOf(false) }
                 var showQuickExpenseDialog by remember { mutableStateOf(false) }
@@ -230,45 +328,106 @@ fun BtpAppRoot(application: BtpApplication) {
 
                 val snackbarHostState = remember { SnackbarHostState() }
                 val coroutineScope = rememberCoroutineScope()
+                val context = LocalContext.current
 
                 LaunchedEffect(authState.currentUser) {
                     topBarViewModel.setActiveUser(authState.currentUser)
                 }
 
                 LaunchedEffect(authState.currentUser?.id) {
-                    currentTab = BtpDestinationTab.DASHBOARD
+                    navController.resetToHome()
                     activeSheet = ActiveTopBarSheet.NONE
+                    showExitConfirmDialog = false
                 }
 
-                BackHandler(enabled = activeSheet != ActiveTopBarSheet.NONE || currentTab != BtpDestinationTab.DASHBOARD) {
-                    if (activeSheet != ActiveTopBarSheet.NONE) {
-                        activeSheet = ActiveTopBarSheet.NONE
-                    } else {
-                        currentTab = BtpDestinationTab.DASHBOARD
+                LaunchedEffect(permissions) {
+                    if (navController.sanitizeForPermissions(permissions)) {
+                        snackbarHostState.showSnackbar(cs.accessDeniedNavMsg)
+                    }
+                }
+
+                val navigateToRoute: (NavRoute) -> Unit = { target ->
+                    when (navController.navigateTo(target, permissions)) {
+                        BtpNavOutcome.Navigated, BtpNavOutcome.AlreadyCurrent -> Unit
+                        is BtpNavOutcome.AccessDenied -> {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(cs.accessDeniedNavMsg)
+                            }
+                        }
                     }
                 }
 
                 val navigateTo: (BtpDestinationTab, Int) -> Unit = { tab, subTab ->
-                    when (tab) {
-                        BtpDestinationTab.PROJECTS -> projectsSubTab = subTab
-                        BtpDestinationTab.RESOURCES -> resourcesSubTab = subTab
-                        BtpDestinationTab.FINANCE -> financeSubTab = subTab
-                        BtpDestinationTab.REPORTS -> reportsSubTab = subTab
-                        BtpDestinationTab.DASHBOARD -> Unit
-                    }
-                    currentTab = tab
+                    navigateToRoute(NavRoute(tab = tab, subTab = subTab))
                 }
 
-                val sectionTitle = when (currentTab) {
-                    BtpDestinationTab.DASHBOARD -> strings.navDashboard
-                    BtpDestinationTab.PROJECTS -> strings.navProjects
-                    BtpDestinationTab.RESOURCES -> strings.navResources
-                    BtpDestinationTab.FINANCE -> strings.navFinance
-                    BtpDestinationTab.REPORTS -> strings.navReports
+                val openDetail: (BtpDestinationTab, Int, DetailEntityType, Long, String, Int) -> Unit =
+                    { tab, subTab, detailType, detailId, label, partnerTab ->
+                        when (
+                            navController.openDetail(
+                                tab = tab,
+                                subTab = subTab,
+                                detailType = detailType,
+                                detailId = detailId,
+                                detailLabel = label,
+                                permissions = permissions,
+                                partnerTypeTab = partnerTab
+                            )
+                        ) {
+                            BtpNavOutcome.Navigated, BtpNavOutcome.AlreadyCurrent -> Unit
+                            is BtpNavOutcome.AccessDenied -> {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(cs.accessDeniedNavMsg)
+                                }
+                            }
+                        }
+                    }
+
+                val handleBreadcrumbClick: (NavRoute) -> Unit = { target ->
+                    when (navController.navigateViaBreadcrumb(target, permissions)) {
+                        BtpNavOutcome.Navigated, BtpNavOutcome.AlreadyCurrent -> Unit
+                        is BtpNavOutcome.AccessDenied -> {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(cs.accessDeniedNavMsg)
+                            }
+                        }
+                    }
+                }
+
+                val handleBackNavigation: () -> Unit = {
+                    when {
+                        showQuickWorkerDialog -> showQuickWorkerDialog = false
+                        showQuickProjectDialog -> showQuickProjectDialog = false
+                        showQuickExpenseDialog -> showQuickExpenseDialog = false
+                        showQuickEquipmentDialog -> showQuickEquipmentDialog = false
+                        showQuickFaultDialog -> showQuickFaultDialog = false
+                        showQuickTaskDialog -> showQuickTaskDialog = false
+                        showCompanySwitcherDialog -> showCompanySwitcherDialog = false
+                        showCloudWorkspaceDialog -> showCloudWorkspaceDialog = false
+                        activeSheet != ActiveTopBarSheet.NONE -> activeSheet = ActiveTopBarSheet.NONE
+                        showExitConfirmDialog -> showExitConfirmDialog = false
+                        else -> {
+                            when (navController.popBack(permissions)) {
+                                is BtpBackOutcome.NavigatedBack -> Unit
+                                BtpBackOutcome.ConfirmAppExit -> showExitConfirmDialog = true
+                            }
+                        }
+                    }
+                }
+
+                BackHandler(enabled = true) {
+                    handleBackNavigation()
+                }
+
+                val sectionTitle = remember(currentRoute, strings, cs, sectorProfile) {
+                    routeShortLabel(currentRoute, strings, cs, sectorProfile)
+                }
+                val visibleBottomNavItems = remember(mainNavItems, permissions.canViewFinance) {
+                    mainNavItems.filter { permissions.canViewFinance || it.tab != BtpDestinationTab.FINANCE }
                 }
 
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val useRail = maxWidth >= 700.dp
+                    val useExecutiveWideLayout = maxWidth >= 700.dp
 
                     Scaffold(
                         contentWindowInsets = WindowInsets.navigationBars,
@@ -283,6 +442,11 @@ fun BtpAppRoot(application: BtpApplication) {
                                 unreadNotificationsCount = unreadNotificationsCount,
                                 pendingTasksCount = pendingTasksCount,
                                 syncSnapshot = syncSnapshot,
+                                sectorProfile = sectorProfile,
+                                showBackButton = !currentRoute.isRootHome,
+                                onBackClick = handleBackNavigation,
+                                onOpenCompanySwitcher = { showCompanySwitcherDialog = true },
+                                onOpenSettings = { navigateTo(BtpDestinationTab.REPORTS, 1) },
                                 onOpenChat = { activeSheet = ActiveTopBarSheet.CHAT },
                                 onOpenNotifications = { activeSheet = ActiveTopBarSheet.NOTIFICATIONS },
                                 onOpenProfile = { activeSheet = ActiveTopBarSheet.PROFILE },
@@ -295,16 +459,38 @@ fun BtpAppRoot(application: BtpApplication) {
                             )
                         },
                         bottomBar = {
-                            if (!useRail) {
+                            if (useExecutiveWideLayout) {
+                                ExecutiveBottomShortcutStrip(
+                                    sectorProfile = sectorProfile,
+                                    activeCompanyBadge = "${sectorProfile.shortBadge} (${cs.activeCompanyTag})",
+                                    projectsLabel = strings.navProjects,
+                                    reportsLabel = strings.navReports,
+                                    sitesLabel = strings.modSites,
+                                    scheduleLabel = strings.modSchedule,
+                                    notificationsLabel = strings.topBar.notificationsTitle,
+                                    helpLabel = cs.settingsNavLabel,
+                                    unreadNotifications = unreadNotificationsCount,
+                                    isOnline = syncSnapshot.syncState == SyncState.ONLINE || workspaceState.isCloudLinked,
+                                    connectedLabel = if (workspaceState.isCloudLinked) cs.cloudConnectedBadge else cs.localOnlyBadge,
+                                    versionLabel = cs.versionLabel,
+                                    onSectorClick = { showCompanySwitcherDialog = true },
+                                    onProjectsClick = { navigateTo(BtpDestinationTab.PROJECTS, 0) },
+                                    onReportsClick = { navigateTo(BtpDestinationTab.REPORTS, 0) },
+                                    onSitesClick = { navigateTo(BtpDestinationTab.PROJECTS, 1) },
+                                    onScheduleClick = { navigateTo(BtpDestinationTab.PROJECTS, 2) },
+                                    onNotificationsClick = { activeSheet = ActiveTopBarSheet.NOTIFICATIONS },
+                                    onHelpClick = { activeSheet = ActiveTopBarSheet.PROFILE }
+                                )
+                            } else {
                                 NavigationBar(
                                     containerColor = NavyPrimaryDark,
                                     tonalElevation = 0.dp
                                 ) {
-                                    mainNavItems.forEach { item ->
+                                    visibleBottomNavItems.forEach { item ->
                                         val selected = currentTab == item.tab
                                         NavigationBarItem(
                                             selected = selected,
-                                            onClick = { currentTab = item.tab },
+                                            onClick = { navigateTo(item.tab, 0) },
                                             icon = {
                                                 Icon(
                                                     imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
@@ -339,151 +525,255 @@ fun BtpAppRoot(application: BtpApplication) {
                                 .fillMaxSize()
                                 .padding(innerPadding)
                         ) {
-                            if (useRail) {
-                                NavigationRail(
-                                    modifier = Modifier.fillMaxHeight(),
-                                    containerColor = NavyPrimaryDark,
-                                    header = {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            modifier = Modifier.padding(top = 12.dp, bottom = 10.dp)
-                                        ) {
-                                            Surface(
-                                                color = AmberSecondary,
-                                                shape = RoundedCornerShape(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = "BTP",
-                                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = Color.White,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    mainNavItems.forEach { item ->
-                                        val selected = currentTab == item.tab
-                                        NavigationRailItem(
-                                            selected = selected,
-                                            onClick = { currentTab = item.tab },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                    contentDescription = item.label
-                                                )
-                                            },
-                                            label = {
-                                                Text(
-                                                    text = item.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            },
-                                            colors = NavigationRailItemDefaults.colors(
-                                                selectedIconColor = AmberSecondary,
-                                                selectedTextColor = AmberSecondary,
-                                                indicatorColor = Color.White.copy(alpha = 0.14f),
-                                                unselectedIconColor = Color.White.copy(alpha = 0.78f),
-                                                unselectedTextColor = Color.White.copy(alpha = 0.78f)
-                                            )
-                                        )
-                                    }
-                                }
+                            if (useExecutiveWideLayout) {
+                                ExecutiveNavySidebar(
+                                    currentTab = currentTab,
+                                    projectsSubTab = projectsSubTab,
+                                    resourcesSubTab = resourcesSubTab,
+                                    financeSubTab = financeSubTab,
+                                    reportsSubTab = reportsSubTab,
+                                    permissions = permissions,
+                                    sectorProfile = sectorProfile,
+                                    homeLabel = cs.homeNavLabel,
+                                    onNavigate = navigateTo,
+                                    onOpenChat = { activeSheet = ActiveTopBarSheet.CHAT },
+                                    onOpenProfile = { activeSheet = ActiveTopBarSheet.PROFILE },
+                                    onOpenCompanySwitcher = { showCompanySwitcherDialog = true }
+                                )
                             }
 
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.TopCenter
                             ) {
-                                Box(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .widthIn(max = 1120.dp)
+                                        .widthIn(max = 1240.dp)
                                 ) {
-                                    Crossfade(targetState = currentTab, label = "tab_crossfade") { tab ->
-                                        when (tab) {
-                                            BtpDestinationTab.DASHBOARD -> DashboardScreen(
-                                                uiState = dashboardState,
-                                                currentUser = authState.currentUser,
-                                                companyName = preferences.companyName,
-                                                currency = preferences.currencySymbol,
-                                                currentLanguage = currentLanguage,
-                                                onSelectLanguage = authViewModel::setLanguage,
-                                                onNavigate = navigateTo,
-                                                onLogout = authViewModel::logout
-                                            )
-                                            BtpDestinationTab.PROJECTS -> ProjectsHubScreen(
-                                                uiState = projectsState,
-                                                selectedSubTab = projectsSubTab,
-                                                onSubTabChange = { projectsSubTab = it },
-                                                currency = preferences.currencySymbol,
-                                                onSearchChange = projectsViewModel::setSearchQuery,
-                                                onStatusFilterChange = projectsViewModel::setStatusFilter,
-                                                onSaveProject = projectsViewModel::saveProject,
-                                                onDeleteProject = projectsViewModel::deleteProject,
-                                                onSaveSite = projectsViewModel::saveSite,
-                                                onDeleteSite = projectsViewModel::deleteSite,
-                                                onSaveTask = projectsViewModel::saveTask,
-                                                onToggleTaskComplete = projectsViewModel::toggleTaskComplete,
-                                                onDeleteTask = projectsViewModel::deleteTask
-                                            )
-                                            BtpDestinationTab.RESOURCES -> ResourcesHubScreen(
-                                                uiState = resourcesState,
-                                                selectedSubTab = resourcesSubTab,
-                                                onSubTabChange = { resourcesSubTab = it },
-                                                currency = preferences.currencySymbol,
-                                                onSearchChange = resourcesViewModel::setSearchQuery,
-                                                onToggleLowStockOnly = resourcesViewModel::toggleLowStockOnly,
-                                                onCycleEmployeeAttendance = resourcesViewModel::cycleEmployeeAttendance,
-                                                onSaveEmployee = resourcesViewModel::saveEmployee,
-                                                onDeleteEmployee = resourcesViewModel::deleteEmployee,
-                                                onCycleEquipmentStatus = resourcesViewModel::cycleEquipmentStatus,
-                                                onSaveEquipment = resourcesViewModel::saveEquipment,
-                                                onDeleteEquipment = resourcesViewModel::deleteEquipment,
-                                                onAdjustMaterialStock = resourcesViewModel::adjustMaterialStock,
-                                                onSaveMaterial = resourcesViewModel::saveMaterial,
-                                                onDeleteMaterial = resourcesViewModel::deleteMaterial
-                                            )
-                                            BtpDestinationTab.FINANCE -> FinanceHubScreen(
-                                                uiState = financeState,
-                                                projectNames = projectsState.projects.map { it.name },
-                                                selectedSubTab = financeSubTab,
-                                                onSubTabChange = { financeSubTab = it },
-                                                currency = preferences.currencySymbol,
-                                                onSearchChange = financeViewModel::setSearchQuery,
-                                                onExpenseCategoryChange = financeViewModel::setExpenseCategoryFilter,
-                                                onSaveExpense = financeViewModel::saveExpense,
-                                                onDeleteExpense = financeViewModel::deleteExpense,
-                                                onSaveInvoice = financeViewModel::saveInvoice,
-                                                onRecordPayment = financeViewModel::recordPayment,
-                                                onDeleteInvoice = financeViewModel::deleteInvoice,
-                                                onSaveClient = financeViewModel::saveClient,
-                                                onDeleteClient = financeViewModel::deleteClient,
-                                                onSaveSupplier = financeViewModel::saveSupplier,
-                                                onDeleteSupplier = financeViewModel::deleteSupplier
-                                            )
-                                            BtpDestinationTab.REPORTS -> ReportsAndSecurityScreen(
-                                                reportsState = reportsState,
-                                                authState = authState,
-                                                preferences = preferences,
-                                                allUsers = allUsers,
-                                                currentLanguage = currentLanguage,
-                                                onSelectLanguage = authViewModel::setLanguage,
-                                                selectedSubTab = reportsSubTab,
-                                                onSubTabChange = { reportsSubTab = it },
-                                                onCreateUser = authViewModel::createUser,
-                                                onChangePassword = authViewModel::changeCurrentPassword,
-                                                onToggleUserActive = authViewModel::toggleUserActive,
-                                                onSetDarkThemeMode = authViewModel::setDarkThemeMode,
-                                                onUpdateCompanySettings = authViewModel::updateCompanySettings,
-                                                onResetSampleData = authViewModel::resetDemoData,
-                                                onLogout = authViewModel::logout,
-                                                onClearMessages = authViewModel::clearMessages
-                                            )
+                                    if (!currentRoute.isRootHome) {
+                                        val breadcrumbs = remember(currentRoute, strings, cs, sectorProfile) {
+                                            buildBreadcrumbs(currentRoute, strings, cs, sectorProfile)
+                                        }
+                                        val prevLabel = remember(navController.backStack, permissions, strings, cs, sectorProfile) {
+                                            navController.previousAccessibleLabel(permissions, strings, cs, sectorProfile)
+                                        }
+                                        BtpInnerNavigationStrip(
+                                            breadcrumbs = breadcrumbs,
+                                            previousPageLabel = prevLabel,
+                                            isWideScreen = useExecutiveWideLayout,
+                                            cs = cs,
+                                            accentColor = AmberSecondary,
+                                            onBackClick = handleBackNavigation,
+                                            onBreadcrumbClick = handleBreadcrumbClick
+                                        )
+                                    }
+
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        Crossfade(targetState = currentRoute, label = "route_crossfade") { route ->
+                                            when {
+                                                !navController.canAccess(route, permissions) -> {
+                                                    BtpRestrictedAccessScreen(
+                                                        cs = cs,
+                                                        onBackClick = handleBackNavigation,
+                                                        onReturnHome = { navController.resetToHome() }
+                                                    )
+                                                }
+                                                route.isDetail -> {
+                                                    BtpEntityDetailScreen(
+                                                        route = route,
+                                                        projectsState = projectsState,
+                                                        resourcesState = resourcesState,
+                                                        financeState = financeState,
+                                                        currency = preferences.currencySymbol,
+                                                        currentLanguage = currentLanguage,
+                                                        cs = cs,
+                                                        permissions = permissions,
+                                                        suggestedEquipmentCategories = sectorProfile.suggestedEquipmentCategories,
+                                                        onBack = handleBackNavigation,
+                                                        onSaveProject = projectsViewModel::saveProject,
+                                                        onDeleteProject = projectsViewModel::deleteProject,
+                                                        onSaveSite = projectsViewModel::saveSite,
+                                                        onDeleteSite = projectsViewModel::deleteSite,
+                                                        onSaveTask = projectsViewModel::saveTask,
+                                                        onToggleTaskComplete = projectsViewModel::toggleTaskComplete,
+                                                        onDeleteTask = projectsViewModel::deleteTask,
+                                                        onCycleEmployeeAttendance = resourcesViewModel::cycleEmployeeAttendance,
+                                                        onSaveEmployee = resourcesViewModel::saveEmployee,
+                                                        onDeleteEmployee = resourcesViewModel::deleteEmployee,
+                                                        onCycleEquipmentStatus = resourcesViewModel::cycleEquipmentStatus,
+                                                        onSaveEquipment = resourcesViewModel::saveEquipment,
+                                                        onDeleteEquipment = resourcesViewModel::deleteEquipment,
+                                                        onAdjustMaterialStock = resourcesViewModel::adjustMaterialStock,
+                                                        onSaveMaterial = resourcesViewModel::saveMaterial,
+                                                        onDeleteMaterial = resourcesViewModel::deleteMaterial,
+                                                        onSaveExpense = financeViewModel::saveExpense,
+                                                        onDeleteExpense = financeViewModel::deleteExpense,
+                                                        onSaveInvoice = financeViewModel::saveInvoice,
+                                                        onRecordPayment = financeViewModel::recordPayment,
+                                                        onDeleteInvoice = financeViewModel::deleteInvoice,
+                                                        onSaveClient = financeViewModel::saveClient,
+                                                        onDeleteClient = financeViewModel::deleteClient,
+                                                        onSaveSupplier = financeViewModel::saveSupplier,
+                                                        onDeleteSupplier = financeViewModel::deleteSupplier
+                                                    )
+                                                }
+                                                else -> when (route.tab) {
+                                                    BtpDestinationTab.DASHBOARD -> DashboardScreen(
+                                                        uiState = dashboardState,
+                                                        currentUser = authState.currentUser,
+                                                        companyName = preferences.companyName,
+                                                        currency = preferences.currencySymbol,
+                                                        currentLanguage = currentLanguage,
+                                                        sectorProfile = sectorProfile,
+                                                        onSelectLanguage = authViewModel::setLanguage,
+                                                        onNavigate = navigateTo,
+                                                        onOpenCompanySwitcher = { showCompanySwitcherDialog = true },
+                                                        onOpenChat = { activeSheet = ActiveTopBarSheet.CHAT },
+                                                        onLogout = authViewModel::logout,
+                                                        permissions = permissions,
+                                                        listState = dashboardListState,
+                                                        onOpenProjectDetail = { projId, projName ->
+                                                            openDetail(BtpDestinationTab.PROJECTS, 0, DetailEntityType.PROJECT, projId, projName, 0)
+                                                        },
+                                                        onOpenTaskDetail = { taskId, taskTitle ->
+                                                            openDetail(BtpDestinationTab.PROJECTS, 2, DetailEntityType.TASK, taskId, taskTitle, 0)
+                                                        }
+                                                    )
+                                                    BtpDestinationTab.PROJECTS -> ProjectsHubScreen(
+                                                        uiState = projectsState,
+                                                        selectedSubTab = route.subTab,
+                                                        onSubTabChange = { navigateTo(BtpDestinationTab.PROJECTS, it) },
+                                                        currency = preferences.currencySymbol,
+                                                        onSearchChange = projectsViewModel::setSearchQuery,
+                                                        onStatusFilterChange = projectsViewModel::setStatusFilter,
+                                                        onSaveProject = projectsViewModel::saveProject,
+                                                        onDeleteProject = projectsViewModel::deleteProject,
+                                                        onSaveSite = projectsViewModel::saveSite,
+                                                        onDeleteSite = projectsViewModel::deleteSite,
+                                                        onSaveTask = projectsViewModel::saveTask,
+                                                        onToggleTaskComplete = projectsViewModel::toggleTaskComplete,
+                                                        onDeleteTask = projectsViewModel::deleteTask,
+                                                        permissions = permissions,
+                                                        projectsListState = projectsListState,
+                                                        sitesListState = sitesListState,
+                                                        tasksListState = tasksListState,
+                                                        onOpenProjectDetail = { project ->
+                                                            openDetail(BtpDestinationTab.PROJECTS, 0, DetailEntityType.PROJECT, project.id, project.name, 0)
+                                                        },
+                                                        onOpenSiteDetail = { site ->
+                                                            openDetail(BtpDestinationTab.PROJECTS, 1, DetailEntityType.SITE, site.id, site.name, 0)
+                                                        },
+                                                        onOpenTaskDetail = { task ->
+                                                            openDetail(BtpDestinationTab.PROJECTS, 2, DetailEntityType.TASK, task.id, task.title, 0)
+                                                        }
+                                                    )
+                                                    BtpDestinationTab.RESOURCES -> ResourcesHubScreen(
+                                                        uiState = resourcesState,
+                                                        selectedSubTab = route.subTab,
+                                                        onSubTabChange = { navigateTo(BtpDestinationTab.RESOURCES, it) },
+                                                        currency = preferences.currencySymbol,
+                                                        onSearchChange = resourcesViewModel::setSearchQuery,
+                                                        onToggleLowStockOnly = resourcesViewModel::toggleLowStockOnly,
+                                                        onCycleEmployeeAttendance = resourcesViewModel::cycleEmployeeAttendance,
+                                                        onSaveEmployee = resourcesViewModel::saveEmployee,
+                                                        onDeleteEmployee = resourcesViewModel::deleteEmployee,
+                                                        onCycleEquipmentStatus = resourcesViewModel::cycleEquipmentStatus,
+                                                        onSaveEquipment = resourcesViewModel::saveEquipment,
+                                                        onDeleteEquipment = resourcesViewModel::deleteEquipment,
+                                                        onAdjustMaterialStock = resourcesViewModel::adjustMaterialStock,
+                                                        onSaveMaterial = resourcesViewModel::saveMaterial,
+                                                        onDeleteMaterial = resourcesViewModel::deleteMaterial,
+                                                        suggestedEquipmentCategories = sectorProfile.suggestedEquipmentCategories,
+                                                        currentLanguage = currentLanguage,
+                                                        permissions = permissions,
+                                                        employeesListState = employeesListState,
+                                                        equipmentListState = equipmentListState,
+                                                        materialsListState = materialsListState,
+                                                        onOpenEmployeeDetail = { emp ->
+                                                            openDetail(BtpDestinationTab.RESOURCES, 0, DetailEntityType.EMPLOYEE, emp.id, emp.fullName, 0)
+                                                        },
+                                                        onOpenEquipmentDetail = { eq ->
+                                                            openDetail(BtpDestinationTab.RESOURCES, 1, DetailEntityType.EQUIPMENT, eq.id, eq.name, 0)
+                                                        },
+                                                        onOpenMaterialDetail = { mat ->
+                                                            openDetail(BtpDestinationTab.RESOURCES, 2, DetailEntityType.MATERIAL, mat.id, mat.name, 0)
+                                                        }
+                                                    )
+                                                    BtpDestinationTab.FINANCE -> FinanceHubScreen(
+                                                        uiState = financeState,
+                                                        projectNames = projectsState.projects.map { it.name },
+                                                        selectedSubTab = route.subTab,
+                                                        onSubTabChange = { navigateTo(BtpDestinationTab.FINANCE, it) },
+                                                        currency = preferences.currencySymbol,
+                                                        onSearchChange = financeViewModel::setSearchQuery,
+                                                        onExpenseCategoryChange = financeViewModel::setExpenseCategoryFilter,
+                                                        onSaveExpense = financeViewModel::saveExpense,
+                                                        onDeleteExpense = financeViewModel::deleteExpense,
+                                                        onSaveInvoice = financeViewModel::saveInvoice,
+                                                        onRecordPayment = financeViewModel::recordPayment,
+                                                        onDeleteInvoice = financeViewModel::deleteInvoice,
+                                                        onSaveClient = financeViewModel::saveClient,
+                                                        onDeleteClient = financeViewModel::deleteClient,
+                                                        onSaveSupplier = financeViewModel::saveSupplier,
+                                                        onDeleteSupplier = financeViewModel::deleteSupplier,
+                                                        partnerTypeTab = route.partnerTypeTab,
+                                                        onPartnerTypeTabChange = { newPartnerTab ->
+                                                            navigateToRoute(
+                                                                NavRoute(
+                                                                    tab = BtpDestinationTab.FINANCE,
+                                                                    subTab = 2,
+                                                                    partnerTypeTab = newPartnerTab
+                                                                )
+                                                            )
+                                                        },
+                                                        permissions = permissions,
+                                                        expensesListState = expensesListState,
+                                                        invoicesListState = invoicesListState,
+                                                        clientsListState = clientsListState,
+                                                        suppliersListState = suppliersListState,
+                                                        onOpenExpenseDetail = { exp ->
+                                                            openDetail(BtpDestinationTab.FINANCE, 0, DetailEntityType.EXPENSE, exp.id, exp.title, 0)
+                                                        },
+                                                        onOpenInvoiceDetail = { inv ->
+                                                            openDetail(BtpDestinationTab.FINANCE, 1, DetailEntityType.INVOICE, inv.id, inv.invoiceNumber, 0)
+                                                        },
+                                                        onOpenClientDetail = { client ->
+                                                            openDetail(BtpDestinationTab.FINANCE, 2, DetailEntityType.CLIENT, client.id, client.name, 0)
+                                                        },
+                                                        onOpenSupplierDetail = { supplier ->
+                                                            openDetail(BtpDestinationTab.FINANCE, 2, DetailEntityType.SUPPLIER, supplier.id, supplier.name, 1)
+                                                        }
+                                                    )
+                                                    BtpDestinationTab.REPORTS -> ReportsAndSecurityScreen(
+                                                        reportsState = reportsState,
+                                                        authState = authState,
+                                                        preferences = preferences,
+                                                        allUsers = allUsers,
+                                                        currentLanguage = currentLanguage,
+                                                        onSelectLanguage = authViewModel::setLanguage,
+                                                        selectedSubTab = route.subTab,
+                                                        onSubTabChange = { navigateTo(BtpDestinationTab.REPORTS, it) },
+                                                        onCreateUser = authViewModel::createUser,
+                                                        onChangePassword = authViewModel::changeCurrentPassword,
+                                                        onToggleUserActive = authViewModel::toggleUserActive,
+                                                        onSetDarkThemeMode = authViewModel::setDarkThemeMode,
+                                                        onUpdateCompanySettings = authViewModel::updateCompanySettings,
+                                                        onResetSampleData = authViewModel::resetDemoData,
+                                                        onLogout = authViewModel::logout,
+                                                        onClearMessages = authViewModel::clearMessages,
+                                                        workspaceState = workspaceState,
+                                                        companyMembers = companyMembers,
+                                                        sectorProfile = sectorProfile,
+                                                        onOpenCompanySwitcher = { showCompanySwitcherDialog = true },
+                                                        onOpenCloudWorkspace = { showCloudWorkspaceDialog = true },
+                                                        onUpdateCloudMemberRole = authViewModel::updateCloudMemberRole,
+                                                        permissions = permissions,
+                                                        reportsListState = reportsListState,
+                                                        securityListState = securityListState
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -608,7 +898,10 @@ fun BtpAppRoot(application: BtpApplication) {
                                 onSyncNow = topBarViewModel::syncNow,
                                 onRetryFailed = topBarViewModel::retryFailedSync,
                                 onClearSynced = topBarViewModel::clearSyncedOutbox,
-                                onDismiss = { activeSheet = ActiveTopBarSheet.NONE }
+                                onDismiss = { activeSheet = ActiveTopBarSheet.NONE },
+                                workspaceState = workspaceState,
+                                currentLanguage = currentLanguage,
+                                onOpenCloudWorkspace = { showCloudWorkspaceDialog = true }
                             )
                         }
                         ActiveTopBarSheet.LANGUAGE -> {
@@ -619,6 +912,67 @@ fun BtpAppRoot(application: BtpApplication) {
                             )
                         }
                         ActiveTopBarSheet.NONE -> Unit
+                    }
+
+                    // Company Switcher & Multi-Sector Registration Dialog
+                    if (showCompanySwitcherDialog) {
+                        CompanySwitcherDialog(
+                            workspaces = companyWorkspaces,
+                            activeCompanyId = preferences.activeCompanyId,
+                            customSectors = customSectors,
+                            currentLanguage = currentLanguage,
+                            isCloudSignedIn = workspaceState.isGoogleSignedIn,
+                            onSwitchCompany = authViewModel::switchActiveCompany,
+                            onRegisterCompany = { name, sectorCode, currency, customTitle, customTagline ->
+                                authViewModel.registerLocalCompanyWithSector(
+                                    companyName = name,
+                                    sectorCode = sectorCode,
+                                    currencySymbol = currency,
+                                    customSectorTitle = customTitle,
+                                    customSectorTagline = customTagline
+                                )
+                            },
+                            onOpenCloudWorkspace = { showCloudWorkspaceDialog = true },
+                            onDismiss = { showCompanySwitcherDialog = false }
+                        )
+                    }
+
+                    // Cloud Workspace Setup Dialog (for Google-signed-in accounts or manual trigger)
+                    LaunchedEffect(authState.statusMessage, workspaceState.isCloudLinked) {
+                        if (workspaceState.isCloudLinked &&
+                            (authState.statusMessage == "MSG_COMPANY_CREATED" || authState.statusMessage == "MSG_COMPANY_JOINED")
+                        ) {
+                            showCloudWorkspaceDialog = false
+                        }
+                    }
+
+                    if ((workspaceState.needsWorkspaceSetup && !workspaceBannerDismissed) || showCloudWorkspaceDialog) {
+                        CloudWorkspaceDialog(
+                            initialCompanyName = preferences.companyName,
+                            initialCurrency = preferences.currencySymbol,
+                            currentLanguage = currentLanguage,
+                            isLoading = authState.isLoading,
+                            errorMessage = authState.errorMessage,
+                            customSectors = customSectors,
+                            onCreateWorkspace = { name, currency, defaultRole, sectorCode, customTitle, customTagline ->
+                                authViewModel.createCompanyWorkspace(
+                                    companyName = name,
+                                    currencySymbol = currency,
+                                    defaultInviteRole = defaultRole,
+                                    sectorCode = sectorCode,
+                                    customSectorTitle = customTitle,
+                                    customSectorTagline = customTagline
+                                )
+                            },
+                            onJoinWorkspace = { code ->
+                                authViewModel.joinCompanyByInviteCode(code)
+                            },
+                            onSkipForNow = {
+                                showCloudWorkspaceDialog = false
+                                authViewModel.clearMessages()
+                                authViewModel.dismissWorkspaceSetupForNow()
+                            }
+                        )
                     }
 
                     // Quick Actions target dialogs
@@ -659,6 +1013,8 @@ fun BtpAppRoot(application: BtpApplication) {
                     if (showQuickEquipmentDialog) {
                         EquipmentFormDialog(
                             initial = null,
+                            suggestedCategories = sectorProfile.suggestedEquipmentCategories,
+                            currentLanguage = currentLanguage,
                             onSave = {
                                 topBarViewModel.saveEquipment(it)
                                 showQuickEquipmentDialog = false
@@ -693,8 +1049,381 @@ fun BtpAppRoot(application: BtpApplication) {
                             onDismiss = { showQuickTaskDialog = false }
                         )
                     }
+                    if (showExitConfirmDialog) {
+                        BtpExitConfirmationDialog(
+                            cs = cs,
+                            onConfirmExit = {
+                                showExitConfirmDialog = false
+                                (context as? Activity)?.finish()
+                            },
+                            onStayInApp = { showExitConfirmDialog = false }
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ExecutiveNavySidebar(
+    currentTab: BtpDestinationTab,
+    projectsSubTab: Int,
+    resourcesSubTab: Int,
+    financeSubTab: Int,
+    reportsSubTab: Int,
+    permissions: RolePermissions,
+    sectorProfile: SectorProfile,
+    homeLabel: String,
+    onNavigate: (BtpDestinationTab, Int) -> Unit,
+    onOpenChat: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenCompanySwitcher: () -> Unit
+) {
+    val labels = sectorProfile.moduleTitles
+    fun modTitle(idx: Int, fallback: String): String = labels.getOrNull(idx)?.title ?: fallback
+
+    Column(
+        modifier = Modifier
+            .width(215.dp)
+            .fillMaxHeight()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF071D46), NavyPrimaryDark, Color(0xFF061635))
+                )
+            )
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            SidebarNavRow(
+                label = homeLabel,
+                icon = Icons.Filled.Home,
+                isActive = currentTab == BtpDestinationTab.DASHBOARD,
+                onClick = { onNavigate(BtpDestinationTab.DASHBOARD, 0) },
+                testTag = "nav_dashboard"
+            )
+            SidebarNavRow(
+                label = modTitle(0, "Projects"),
+                icon = Icons.Filled.Apartment,
+                isActive = currentTab == BtpDestinationTab.PROJECTS && projectsSubTab == 0,
+                onClick = { onNavigate(BtpDestinationTab.PROJECTS, 0) },
+                testTag = "nav_projects"
+            )
+            SidebarNavRow(
+                label = modTitle(1, "Sites"),
+                icon = Icons.Filled.Domain,
+                isActive = currentTab == BtpDestinationTab.PROJECTS && projectsSubTab == 1,
+                onClick = { onNavigate(BtpDestinationTab.PROJECTS, 1) }
+            )
+            SidebarNavRow(
+                label = modTitle(2, "Schedule"),
+                icon = Icons.Filled.CalendarMonth,
+                isActive = currentTab == BtpDestinationTab.PROJECTS && projectsSubTab == 2,
+                onClick = { onNavigate(BtpDestinationTab.PROJECTS, 2) }
+            )
+            SidebarNavRow(
+                label = modTitle(4, "Equipment"),
+                icon = Icons.Filled.PrecisionManufacturing,
+                isActive = currentTab == BtpDestinationTab.RESOURCES && resourcesSubTab == 1,
+                onClick = { onNavigate(BtpDestinationTab.RESOURCES, 1) },
+                testTag = "nav_resources"
+            )
+            SidebarNavRow(
+                label = modTitle(8, "Stock"),
+                icon = Icons.Filled.Inventory2,
+                isActive = currentTab == BtpDestinationTab.RESOURCES && resourcesSubTab == 2,
+                onClick = { onNavigate(BtpDestinationTab.RESOURCES, 2) }
+            )
+            if (permissions.canViewFinance) {
+                SidebarNavRow(
+                    label = modTitle(10, "Finance"),
+                    icon = Icons.Filled.AccountBalanceWallet,
+                    isActive = currentTab == BtpDestinationTab.FINANCE,
+                    onClick = { onNavigate(BtpDestinationTab.FINANCE, 0) },
+                    testTag = "nav_finance"
+                )
+            }
+            SidebarNavRow(
+                label = modTitle(11, "HR"),
+                icon = Icons.Filled.Groups,
+                isActive = currentTab == BtpDestinationTab.RESOURCES && resourcesSubTab == 0,
+                onClick = { onNavigate(BtpDestinationTab.RESOURCES, 0) }
+            )
+            SidebarNavRow(
+                label = modTitle(7, "Reports"),
+                icon = Icons.Filled.Assessment,
+                isActive = currentTab == BtpDestinationTab.REPORTS && reportsSubTab == 0,
+                onClick = { onNavigate(BtpDestinationTab.REPORTS, 0) },
+                testTag = "nav_reports"
+            )
+            SidebarNavRow(
+                label = modTitle(15, "Chat"),
+                icon = Icons.Filled.ChatBubbleOutline,
+                isActive = false,
+                onClick = onOpenChat
+            )
+            SidebarNavRow(
+                label = modTitle(13, "Security"),
+                icon = Icons.Filled.Security,
+                isActive = currentTab == BtpDestinationTab.REPORTS && reportsSubTab == 1,
+                onClick = { onNavigate(BtpDestinationTab.REPORTS, 1) }
+            )
+            SidebarNavRow(
+                label = modTitle(14, "Profile"),
+                icon = Icons.Filled.HelpOutline,
+                isActive = false,
+                onClick = onOpenProfile
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Bottom Sector Visual Promo Card (matching reference left-bottom artwork + slogan)
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, AmberBright.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(104.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenCompanySwitcher)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Image(
+                    painter = painterResource(id = sectorProfile.heroBannerRes),
+                    contentDescription = sectorProfile.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, NavyPrimaryDark.copy(alpha = 0.92f))
+                            )
+                        )
+                )
+                Text(
+                    text = sectorProfile.sidebarSlogan,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarNavRow(
+    label: String,
+    icon: ImageVector,
+    isActive: Boolean,
+    onClick: () -> Unit,
+    testTag: String? = null
+) {
+    Surface(
+        color = if (isActive) AmberBright else Color.Transparent,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (isActive) Color(0xFF0A1D3D) else Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
+                color = if (isActive) Color(0xFF0A1D3D) else Color.White.copy(alpha = 0.92f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExecutiveBottomShortcutStrip(
+    sectorProfile: SectorProfile,
+    activeCompanyBadge: String,
+    projectsLabel: String,
+    reportsLabel: String,
+    sitesLabel: String,
+    scheduleLabel: String,
+    notificationsLabel: String,
+    helpLabel: String,
+    unreadNotifications: Int,
+    isOnline: Boolean,
+    connectedLabel: String,
+    versionLabel: String,
+    onSectorClick: () -> Unit,
+    onProjectsClick: () -> Unit,
+    onReportsClick: () -> Unit,
+    onSitesClick: () -> Unit,
+    onScheduleClick: () -> Unit,
+    onNotificationsClick: () -> Unit,
+    onHelpClick: () -> Unit
+) {
+    Surface(
+        color = Color(0xFF08245A),
+        shadowElevation = 8.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(AmberBright.copy(alpha = 0.65f))
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Surface(
+                    color = AmberBright,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onSectorClick)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = sectorProfile.emblemRes),
+                            contentDescription = activeCompanyBadge,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = activeCompanyBadge,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF0A1D3D),
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                BottomStripButton(icon = Icons.Filled.Apartment, label = projectsLabel, onClick = onProjectsClick)
+                BottomStripButton(icon = Icons.Filled.Assessment, label = reportsLabel, onClick = onReportsClick)
+                BottomStripButton(icon = Icons.Filled.LocationOn, label = sitesLabel, onClick = onSitesClick)
+                BottomStripButton(icon = Icons.Filled.CalendarMonth, label = scheduleLabel, onClick = onScheduleClick)
+                BottomStripButton(
+                    icon = Icons.Filled.Notifications,
+                    label = notificationsLabel,
+                    badge = unreadNotifications,
+                    onClick = onNotificationsClick
+                )
+                BottomStripButton(icon = Icons.Filled.HelpOutline, label = helpLabel, onClick = onHelpClick)
+
+                Column(horizontalAlignment = Alignment.End) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isOnline) Icons.Filled.CheckCircle else Icons.Filled.CloudOff,
+                            contentDescription = null,
+                            tint = if (isOnline) StatusSuccess else AmberBright,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = connectedLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        text = versionLabel,
+                        fontSize = 10.sp,
+                        color = Color.White.copy(alpha = 0.72f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomStripButton(
+    icon: ImageVector,
+    label: String,
+    badge: Int = 0,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+    ) {
+        Box {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+            if (badge > 0) {
+                Surface(
+                    color = StatusDanger,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(12.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (badge > 9) "9+" else "$badge",
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            color = Color.White.copy(alpha = 0.9f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

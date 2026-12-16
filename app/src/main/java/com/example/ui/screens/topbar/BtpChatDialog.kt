@@ -1,5 +1,6 @@
 package com.example.ui.screens.topbar
 
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -61,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +75,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.localization.LocalAppStrings
 import com.example.core.security.RolePermissions
+import com.example.core.util.EquipmentPhotoHelper
 import com.example.data.local.entity.ChatChannelEntity
+import kotlinx.coroutines.launch
 import com.example.data.local.entity.ChatMessageEntity
 import com.example.data.local.entity.ProjectEntity
 import com.example.data.local.entity.UserAccountEntity
@@ -421,6 +425,7 @@ private fun ChatMessagesPane(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val tb = LocalAppStrings.current.topBar
 
     var draftText by remember { mutableStateOf("") }
@@ -432,9 +437,18 @@ private fun ChatMessagesPane(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            pendingAttachType = "IMAGE"
-            pendingAttachName = resolveDisplayFileName(context, uri, "site_photo.jpg")
-            pendingAttachUri = uri.toString()
+            val fileName = resolveDisplayFileName(context, uri, "site_photo.jpg")
+            coroutineScope.launch {
+                val persisted = EquipmentPhotoHelper.savePhotoFromUri(
+                    context = context,
+                    uri = uri,
+                    dirName = "chat_photos",
+                    prefix = "chat_"
+                ) ?: uri.toString()
+                pendingAttachType = "IMAGE"
+                pendingAttachName = fileName
+                pendingAttachUri = persisted
+            }
         }
     }
 
@@ -442,9 +456,24 @@ private fun ChatMessagesPane(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            pendingAttachType = "DOCUMENT"
-            pendingAttachName = resolveDisplayFileName(context, uri, "document.pdf")
-            pendingAttachUri = uri.toString()
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            val fileName = resolveDisplayFileName(context, uri, "document.pdf")
+            coroutineScope.launch {
+                val persisted = EquipmentPhotoHelper.saveDocumentFromUri(
+                    context = context,
+                    uri = uri,
+                    displayName = fileName
+                ) ?: uri.toString()
+                pendingAttachType = "DOCUMENT"
+                pendingAttachName = fileName
+                pendingAttachUri = persisted
+            }
         }
     }
 
@@ -555,7 +584,26 @@ private fun ChatMessagesPane(
                                 } else if (msg.attachmentType == "DOCUMENT" && msg.attachmentName.isNotBlank()) {
                                     Surface(
                                         color = if (isMine) Color.White.copy(alpha = 0.14f) else NavyContainer,
-                                        shape = RoundedCornerShape(10.dp)
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable(enabled = msg.attachmentUri.isNotBlank()) {
+                                                val viewable = EquipmentPhotoHelper.resolveViewableUri(
+                                                    context,
+                                                    msg.attachmentUri
+                                                )
+                                                if (viewable != null) {
+                                                    try {
+                                                        val mime = context.contentResolver.getType(viewable) ?: "*/*"
+                                                        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                            setDataAndType(viewable, mime)
+                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                        }
+                                                        context.startActivity(viewIntent)
+                                                    } catch (_: Exception) {
+                                                    }
+                                                }
+                                            }
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),

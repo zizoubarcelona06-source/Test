@@ -390,6 +390,7 @@ interface AppStrings {
 }
 
 val LocalAppStrings = staticCompositionLocalOf<AppStrings> { ArabicStrings }
+val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.AR }
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {
     AppLanguage.AR -> ArabicStrings

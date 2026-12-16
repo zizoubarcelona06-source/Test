@@ -27,17 +27,24 @@ data class DashboardAlert(
 
 data class DashboardUiState(
     val activeProjectsCount: Int = 0,
+    val completedProjectsCount: Int = 0,
     val totalProjectsCount: Int = 0,
     val activeSitesCount: Int = 0,
     val presentEmployeesCount: Int = 0,
     val totalEmployeesCount: Int = 0,
     val activeEquipmentCount: Int = 0,
+    val availableOrActiveEquipmentCount: Int = 0,
     val maintenanceEquipmentCount: Int = 0,
     val lowStockCount: Int = 0,
     val totalCollectedRevenue: Double = 0.0,
     val totalExpenses: Double = 0.0,
+    val totalBudget: Double = 0.0,
+    val remainingBudget: Double = 0.0,
     val pendingReceivables: Double = 0.0,
     val overdueInvoicesCount: Int = 0,
+    val completedTasksCount: Int = 0,
+    val overdueTasksCount: Int = 0,
+    val totalTasksCount: Int = 0,
     val recentProjects: List<ProjectEntity> = emptyList(),
     val upcomingTasks: List<ScheduleTaskEntity> = emptyList(),
     val alerts: List<DashboardAlert> = emptyList()
@@ -130,20 +137,38 @@ class DashboardViewModel(repository: BtpRepository) : ViewModel() {
         val collected = clientInvoices.sumOf { it.paidAmount }
         val pendingRecv = clientInvoices.sumOf { it.remainingAmount }
         val totalExp = expenses.sumOf { it.amount }
+        val sumBudget = projects.sumOf { it.budget }
+        val spentFromProjects = projects.sumOf { it.spentAmount }
+        val effectiveRemainingBudget = if (sumBudget > 0.0) {
+            (sumBudget - maxOf(totalExp, spentFromProjects)).coerceAtLeast(0.0)
+        } else {
+            (collected - totalExp).coerceAtLeast(0.0)
+        }
+
+        val todayStr = com.example.core.util.Formatters.todayDate()
+        val completedTasks = tasks.count { it.isCompleted || it.progress >= 100 }
+        val overdueTasks = tasks.count { !it.isCompleted && it.dueDate.isNotBlank() && it.dueDate < todayStr }
 
         DashboardUiState(
-            activeProjectsCount = projects.count { it.status == "قيد التنفيذ" },
+            activeProjectsCount = projects.count { it.status == "قيد التنفيذ" || it.status == "مخطط" },
+            completedProjectsCount = projects.count { it.status == "مكتمل" || it.progressPercent >= 100 },
             totalProjectsCount = projects.size,
             activeSitesCount = sites.count { it.status == "نشط" },
             presentEmployeesCount = employees.count { it.attendanceStatus == "حاضر" },
             totalEmployeesCount = employees.size,
             activeEquipmentCount = equipment.count { it.status == "في الخدمة" },
+            availableOrActiveEquipmentCount = equipment.count { it.status == "في الخدمة" || it.status == "متاح" },
             maintenanceEquipmentCount = maintenanceEq.size,
             lowStockCount = lowStockItems.size,
             totalCollectedRevenue = collected,
             totalExpenses = totalExp,
+            totalBudget = sumBudget,
+            remainingBudget = effectiveRemainingBudget,
             pendingReceivables = pendingRecv,
             overdueInvoicesCount = overdueInvoices.size,
+            completedTasksCount = completedTasks,
+            overdueTasksCount = overdueTasks,
+            totalTasksCount = tasks.size,
             recentProjects = projects.take(4),
             upcomingTasks = tasks.filter { !it.isCompleted }.take(4),
             alerts = alerts

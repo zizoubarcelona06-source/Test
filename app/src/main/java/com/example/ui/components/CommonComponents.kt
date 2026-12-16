@@ -576,9 +576,13 @@ fun BtpDropdownField(
     selectedValue: String,
     options: List<String>,
     onOptionSelected: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    optionLabel: (String) -> String = { "" }
 ) {
     val strings = LocalAppStrings.current
+    val formatLabel: (String) -> String = { value ->
+        optionLabel(value).ifBlank { strings.translateTerm(value) }
+    }
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -586,7 +590,7 @@ fun BtpDropdownField(
         modifier = modifier.fillMaxWidth()
     ) {
         OutlinedTextField(
-            value = strings.translateTerm(selectedValue),
+            value = formatLabel(selectedValue),
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
@@ -602,7 +606,7 @@ fun BtpDropdownField(
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(strings.translateTerm(option)) },
+                    text = { Text(formatLabel(option)) },
                     onClick = {
                         onOptionSelected(option)
                         expanded = false

@@ -1,9 +1,12 @@
 package com.example.data.local
 
+import com.example.core.sector.IndustrySector
 import com.example.core.security.SecurityUtils
 import com.example.data.local.entity.ChatChannelEntity
 import com.example.data.local.entity.ChatMessageEntity
 import com.example.data.local.entity.ClientEntity
+import com.example.data.local.entity.CompanyWorkspaceEntity
+import com.example.data.local.entity.DEFAULT_COMPANY_ID
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.EquipmentEntity
 import com.example.data.local.entity.ExpenseEntity
@@ -75,25 +78,381 @@ object DatabaseSeeder {
 
     suspend fun ensureInitialDataSeeded(db: BtpDatabase) {
         ensureUsersSeeded(db)
-        if (db.projectDao().count() == 0) {
+        if (db.companyWorkspaceDao().count() == 0) {
+            db.companyWorkspaceDao().upsert(
+                CompanyWorkspaceEntity(
+                    id = DEFAULT_COMPANY_ID,
+                    name = "شركة البنيان للأشغال العمومية",
+                    sectorCode = IndustrySector.BTP.code,
+                    currencySymbol = "د.ج",
+                    inviteCode = "",
+                    isCloudLinked = false
+                )
+            )
+        }
+        if (db.projectDao().countByCompany(DEFAULT_COMPANY_ID) == 0 && db.projectDao().count() == 0) {
             seedCompanySampleData(db)
         }
         ensureTopBarSeedData(db)
     }
 
-    suspend fun resetAndSeedSampleData(db: BtpDatabase) {
-        db.clientDao().deleteAll()
-        db.supplierDao().deleteAll()
-        db.projectDao().deleteAll()
-        db.siteDao().deleteAll()
-        db.employeeDao().deleteAll()
-        db.equipmentDao().deleteAll()
-        db.materialDao().deleteAll()
-        db.expenseDao().deleteAll()
-        db.invoiceDao().deleteAll()
-        db.scheduleTaskDao().deleteAll()
-        seedCompanySampleData(db)
-        ensureTopBarSeedData(db)
+    suspend fun resetAndSeedSampleData(db: BtpDatabase, companyId: String = DEFAULT_COMPANY_ID) {
+        db.clientDao().deleteByCompany(companyId)
+        db.supplierDao().deleteByCompany(companyId)
+        db.projectDao().deleteByCompany(companyId)
+        db.siteDao().deleteByCompany(companyId)
+        db.employeeDao().deleteByCompany(companyId)
+        db.equipmentDao().deleteByCompany(companyId)
+        db.materialDao().deleteByCompany(companyId)
+        db.expenseDao().deleteByCompany(companyId)
+        db.invoiceDao().deleteByCompany(companyId)
+        db.scheduleTaskDao().deleteByCompany(companyId)
+        if (companyId == DEFAULT_COMPANY_ID) {
+            seedCompanySampleData(db)
+            ensureTopBarSeedData(db)
+        } else {
+            val ws = db.companyWorkspaceDao().getById(companyId)
+            seedStarterDataForSectorCompany(
+                db = db,
+                companyId = companyId,
+                sectorCode = ws?.sectorCode ?: IndustrySector.BTP.code,
+                companyName = ws?.name ?: "BTP Company"
+            )
+        }
+    }
+
+    suspend fun seedStarterDataForSectorCompany(
+        db: BtpDatabase,
+        companyId: String,
+        sectorCode: String,
+        companyName: String
+    ) {
+        if (db.projectDao().countByCompany(companyId) > 0) return
+        val sector = IndustrySector.fromCode(sectorCode) ?: IndustrySector.BTP
+        val now = System.currentTimeMillis()
+
+        when (sector) {
+            IndustrySector.ELECTRICITY -> {
+                val p1 = db.projectDao().insert(
+                    ProjectEntity(
+                        code = "ELC-2026-01",
+                        name = "توسعة محطة التحويل 220/60 kV بجاية",
+                        clientName = "الشركة الوطنية لتوزيع الكهرباء والغاز",
+                        location = "المنطقة الصناعية بجاية",
+                        budget = 45000000.0,
+                        spentAmount = 22500000.0,
+                        startDate = "2026-02-01",
+                        endDate = "2026-12-30",
+                        progressPercent = 75,
+                        status = "قيد التنفيذ",
+                        description = "تركيب محولات الضغط العالي وأبراج النقل MT/BT والإنارة العمومية.",
+                        companyId = companyId
+                    )
+                )
+                db.projectDao().insert(
+                    ProjectEntity(
+                        code = "ELC-2026-02",
+                        name = "إنارة عمومية ذكية LED - الطريق السريع",
+                        clientName = "مديرية التعمير والطاقات المتجددة",
+                        location = "الجزائر العاصمة",
+                        budget = 14000000.0,
+                        spentAmount = 14000000.0,
+                        startDate = "2025-11-10",
+                        endDate = "2026-06-15",
+                        progressPercent = 100,
+                        status = "مكتمل",
+                        description = "تركيب 420 عمود إنارة بالطاقة الهجينة.",
+                        companyId = companyId
+                    )
+                )
+                db.siteDao().insert(
+                    SiteEntity(
+                        projectId = p1,
+                        projectName = "توسعة محطة التحويل 220/60 kV بجاية",
+                        name = "محطة التحويل الرئيسية 220kV",
+                        address = "بجاية - المخرج الشرقي",
+                        supervisorName = "مهندس شبكات الطاقة",
+                        workerCount = 24,
+                        safetyStatus = "آمن",
+                        status = "نشط",
+                        dailyNote = "اكتمال توصيل الكابلات الأرضية للقاطع الرئيسي.",
+                        companyId = companyId
+                    )
+                )
+                db.equipmentDao().insert(
+                    EquipmentEntity(
+                        name = "محول ضغط عالي Siemens 60kV",
+                        code = "EQ-ELC-01",
+                        category = "محول كهربائي",
+                        status = "في الخدمة",
+                        assignedSiteName = "محطة التحويل الرئيسية 220kV",
+                        nextMaintenanceDate = "2027-01-20",
+                        hourlyCost = 5200.0,
+                        companyId = companyId
+                    )
+                )
+                db.equipmentDao().insert(
+                    EquipmentEntity(
+                        name = "شاحنة رافعة لأعمدة الكهرباء IVECO",
+                        code = "EQ-TRK-11",
+                        category = "شاحنة",
+                        status = "متاح",
+                        assignedSiteName = "المستودع الكهربائي",
+                        nextMaintenanceDate = "2027-02-10",
+                        hourlyCost = 3400.0,
+                        companyId = companyId
+                    )
+                )
+                db.materialDao().insert(
+                    MaterialEntity(
+                        name = "كابل نحاسي معزول 3x240mm",
+                        sku = "MAT-CAB-240",
+                        unit = "متر",
+                        quantityInStock = 180.0,
+                        minThreshold = 250.0,
+                        unitPrice = 6800.0,
+                        supplierName = "مجمع الكابلات الكهربائية",
+                        warehouseLocation = "مخزن الكابلات 1",
+                        companyId = companyId
+                    )
+                )
+                db.employeeDao().insert(
+                    EmployeeEntity(
+                        fullName = "عبد النور قاسمي",
+                        role = "كهربائي",
+                        phone = "0554 10 22 33",
+                        nationalId = "198804110022",
+                        dailyWage = 5800.0,
+                        assignedSiteName = "محطة التحويل الرئيسية 220kV",
+                        attendanceStatus = "حاضر",
+                        hireDate = "2024-03-01",
+                        companyId = companyId
+                    )
+                )
+                db.scheduleTaskDao().insert(
+                    ScheduleTaskEntity(
+                        title = "اجتماع ورشة محطة 220 kV وفحص العزل",
+                        projectName = "توسعة محطة التحويل 220/60 kV بجاية",
+                        siteName = "محطة التحويل الرئيسية 220kV",
+                        assignedTeam = "فرقة الشبكات MT/BT",
+                        startDate = "2026-11-22",
+                        dueDate = "2026-11-29",
+                        priority = "عالية",
+                        isCompleted = false,
+                        progress = 55,
+                        companyId = companyId
+                    )
+                )
+            }
+            IndustrySector.WATER, IndustrySector.HYDRAULICS -> {
+                val p1 = db.projectDao().insert(
+                    ProjectEntity(
+                        code = "WAT-2026-01",
+                        name = "تجهيز محطة ضخ المياه الصالحة للشرب وخزان 5000 م³",
+                        clientName = "الجزائرية للمياه",
+                        location = "وهران - المحور الغربي",
+                        budget = 34000000.0,
+                        spentAmount = 16500000.0,
+                        startDate = "2026-02-15",
+                        endDate = "2026-11-30",
+                        progressPercent = 65,
+                        status = "قيد التنفيذ",
+                        description = "ربط قنوات التوزيع الرئيسية وتركيب المضخات ذات الضغط العالي.",
+                        companyId = companyId
+                    )
+                )
+                db.siteDao().insert(
+                    SiteEntity(
+                        projectId = p1,
+                        projectName = "تجهيز محطة ضخ المياه الصالحة للشرب وخزان 5000 م³",
+                        name = "محطة الضخ رقم 3",
+                        address = "وهران - السانيا",
+                        supervisorName = "مهندس هيدروليك",
+                        workerCount = 20,
+                        safetyStatus = "آمن",
+                        status = "نشط",
+                        dailyNote = "اختبار ضغط الأنابيب الفولاذية بنجاح.",
+                        companyId = companyId
+                    )
+                )
+                db.equipmentDao().insert(
+                    EquipmentEntity(
+                        name = "مضخة مياه صناعية KSB 450m³/h",
+                        code = "EQ-PMP-01",
+                        category = "مضخة مياه",
+                        status = "في الخدمة",
+                        assignedSiteName = "محطة الضخ رقم 3",
+                        nextMaintenanceDate = "2027-01-10",
+                        hourlyCost = 3900.0,
+                        companyId = companyId
+                    )
+                )
+                db.scheduleTaskDao().insert(
+                    ScheduleTaskEntity(
+                        title = "معايرة صمامات الضغط واختبار التسربات",
+                        projectName = "تجهيز محطة ضخ المياه الصالحة للشرب وخزان 5000 م³",
+                        siteName = "محطة الضخ رقم 3",
+                        assignedTeam = "فريق القنوات والضخ",
+                        startDate = "2026-11-22",
+                        dueDate = "2026-12-03",
+                        priority = "عالية",
+                        progress = 40,
+                        companyId = companyId
+                    )
+                )
+            }
+            IndustrySector.TELECOM -> {
+                val p1 = db.projectDao().insert(
+                    ProjectEntity(
+                        code = "TEL-2026-01",
+                        name = "نشر شبكة الألياف البصرية FTTH وربط 12 برج 5G",
+                        clientName = "اتصالات الجزائر",
+                        location = "الجزائر - سطيف",
+                        budget = 29000000.0,
+                        spentAmount = 11000000.0,
+                        startDate = "2026-04-01",
+                        endDate = "2027-02-28",
+                        progressPercent = 58,
+                        status = "قيد التنفيذ",
+                        description = "حفر الخنادق ومد الكوابل الضوئية وتنصيب الأبراج.",
+                        companyId = companyId
+                    )
+                )
+                db.siteDao().insert(
+                    SiteEntity(
+                        projectId = p1,
+                        projectName = "نشر شبكة الألياف البصرية FTTH وربط 12 برج 5G",
+                        name = "مركز توزيع الألياف OLT-02",
+                        address = "سطيف وسط",
+                        supervisorName = "مهندس اتصالات",
+                        workerCount = 16,
+                        safetyStatus = "آمن",
+                        status = "نشط",
+                        dailyNote = "اكتمال لحام 48 شريان ألياف بصرية.",
+                        companyId = companyId
+                    )
+                )
+                db.equipmentDao().insert(
+                    EquipmentEntity(
+                        name = "برج اتصالات متنقل 30م + جهاز لحام ألياف",
+                        code = "EQ-TEL-01",
+                        category = "برج اتصالات",
+                        status = "في الخدمة",
+                        assignedSiteName = "مركز توزيع الألياف OLT-02",
+                        nextMaintenanceDate = "2027-01-25",
+                        hourlyCost = 3600.0,
+                        companyId = companyId
+                    )
+                )
+                db.scheduleTaskDao().insert(
+                    ScheduleTaskEntity(
+                        title = "قياس فقدان الإشارة الضوئية OTDR للمقطع ب",
+                        projectName = "نشر شبكة الألياف البصرية FTTH وربط 12 برج 5G",
+                        siteName = "مركز توزيع الألياف OLT-02",
+                        assignedTeam = "فريق الألياف الضوئية",
+                        startDate = "2026-11-22",
+                        dueDate = "2026-12-01",
+                        priority = "عالية",
+                        progress = 50,
+                        companyId = companyId
+                    )
+                )
+            }
+            else -> {
+                val p1 = db.projectDao().insert(
+                    ProjectEntity(
+                        code = "PRJ-${sector.code.take(3)}-01",
+                        name = "المشروع الميداني الأول - $companyName",
+                        clientName = "هيئة الأشغال والتجهيز",
+                        location = "الجزائر",
+                        budget = 25000000.0,
+                        spentAmount = 9500000.0,
+                        startDate = "2026-05-01",
+                        endDate = "2027-03-30",
+                        progressPercent = 52,
+                        status = "قيد التنفيذ",
+                        description = "تشغيل وإدارة العمليات الميدانية والعتاد المتخصص للقطاع.",
+                        companyId = companyId
+                    )
+                )
+                db.siteDao().insert(
+                    SiteEntity(
+                        projectId = p1,
+                        projectName = "المشروع الميداني الأول - $companyName",
+                        name = "الموقع الرئيسي للعمليات",
+                        address = "المنطقة التقنية",
+                        supervisorName = "رئيس الورشة",
+                        workerCount = 18,
+                        safetyStatus = "آمن",
+                        status = "نشط",
+                        dailyNote = "العمليات تسير وفق الخطة اليومية.",
+                        companyId = companyId
+                    )
+                )
+                db.equipmentDao().insert(
+                    EquipmentEntity(
+                        name = "شاحنة خدمة ثقيلة Actros 4x4",
+                        code = "EQ-${sector.code.take(3)}-01",
+                        category = "شاحنة",
+                        status = "في الخدمة",
+                        assignedSiteName = "الموقع الرئيسي للعمليات",
+                        nextMaintenanceDate = "2027-01-18",
+                        hourlyCost = 3100.0,
+                        companyId = companyId
+                    )
+                )
+                db.scheduleTaskDao().insert(
+                    ScheduleTaskEntity(
+                        title = "مراجعة وتحديث خطة العمل الأسبوعية",
+                        projectName = "المشروع الميداني الأول - $companyName",
+                        siteName = "الموقع الرئيسي للعمليات",
+                        assignedTeam = "الفريق التقني",
+                        startDate = "2026-11-22",
+                        dueDate = "2026-12-02",
+                        priority = "متوسطة",
+                        progress = 35,
+                        companyId = companyId
+                    )
+                )
+            }
+        }
+
+        val chId = db.chatChannelDao().insert(
+            ChatChannelEntity(
+                name = "غرفة عمليات $companyName",
+                channelType = "ANNOUNCEMENT",
+                projectName = companyName,
+                participantIdsCsv = "1",
+                lastMessagePreview = "تم تفعيل مساحة العمل الخاصة بنشاط الشركة.",
+                lastMessageAt = now,
+                unreadCount = 1,
+                companyId = companyId
+            )
+        )
+        db.chatMessageDao().insert(
+            ChatMessageEntity(
+                channelId = chId,
+                senderUserId = 1L,
+                senderName = "الإدارة العامة",
+                senderRole = "مدير عام",
+                content = "مرحباً بكم في مساحة عمل $companyName.",
+                timestamp = now,
+                isRead = false,
+                syncStatus = "SYNCED"
+            )
+        )
+        db.notificationDao().insert(
+            NotificationEntity(
+                category = "PROJECTS",
+                title = "تم تفعيل مساحة $companyName",
+                message = "البيانات والمعدات مهيأة ومعزولة تماماً لهذه الشركة.",
+                targetTab = "DASHBOARD",
+                isRead = false,
+                createdAt = now,
+                audience = "ALL",
+                companyId = companyId
+            )
+        )
     }
 
     suspend fun ensureTopBarSeedData(db: BtpDatabase) {

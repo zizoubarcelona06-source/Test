@@ -6,6 +6,9 @@ import com.example.data.local.DatabaseSeeder
 import com.example.data.local.entity.ChatChannelEntity
 import com.example.data.local.entity.ChatMessageEntity
 import com.example.data.local.entity.ClientEntity
+import com.example.data.local.entity.CompanyWorkspaceEntity
+import com.example.data.local.entity.CustomSectorEntity
+import com.example.data.local.entity.DEFAULT_COMPANY_ID
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.EquipmentEntity
 import com.example.data.local.entity.EquipmentFaultEntity
@@ -21,18 +24,108 @@ import com.example.data.local.entity.SupplierEntity
 import com.example.data.local.entity.SyncOutboxEntity
 import com.example.data.local.entity.UserAccountEntity
 import com.example.data.local.entity.UserSessionDeviceEntity
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import java.util.UUID
 
 sealed class AuthResult {
     data class Success(val user: UserAccountEntity) : AuthResult()
     data class Error(val message: String) : AuthResult()
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BtpRepository(
     private val db: BtpDatabase,
     var onOutboxChanged: (() -> Unit)? = null
 ) {
+
+    private val _activeCompanyId = MutableStateFlow(DEFAULT_COMPANY_ID)
+    val activeCompanyId: StateFlow<String> = _activeCompanyId.asStateFlow()
+
+    val companyWorkspaces: Flow<List<CompanyWorkspaceEntity>> = db.companyWorkspaceDao().observeAll()
+    val customSectors: Flow<List<CustomSectorEntity>> = db.customSectorDao().observeAll()
+
+    fun setActiveCompanyId(companyId: String) {
+        val target = companyId.trim().ifBlank { DEFAULT_COMPANY_ID }
+        if (_activeCompanyId.value != target) {
+            _activeCompanyId.value = target
+        }
+    }
+
+    suspend fun upsertCompanyWorkspace(workspace: CompanyWorkspaceEntity) {
+        db.companyWorkspaceDao().upsert(workspace)
+    }
+
+    suspend fun getCompanyWorkspace(companyId: String): CompanyWorkspaceEntity? =
+        db.companyWorkspaceDao().getById(companyId)
+
+    suspend fun createLocalCompanyWithSector(
+        name: String,
+        sectorCode: String,
+        currencySymbol: String,
+        customSectorTitle: String = "",
+        customSectorTagline: String = "",
+        seedSampleData: Boolean = true
+    ): CompanyWorkspaceEntity {
+        val id = "comp_local_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        val resolvedSectorCode = if (customSectorTitle.isNotBlank()) {
+            val createdSector = addCustomSector(
+                displayName = customSectorTitle,
+                tagline = customSectorTagline,
+                baseTemplateCode = sectorCode.ifBlank { "BTP" }
+            )
+            createdSector.code
+        } else {
+            sectorCode.ifBlank { "BTP" }
+        }
+        val ws = CompanyWorkspaceEntity(
+            id = id,
+            name = name.trim().ifBlank { "شركة جديدة" },
+            sectorCode = resolvedSectorCode,
+            customSectorTitle = customSectorTitle.trim(),
+            customSectorTagline = customSectorTagline.trim(),
+            currencySymbol = currencySymbol.trim().ifBlank { "د.ج" },
+            inviteCode = "",
+            isCloudLinked = false
+        )
+        db.companyWorkspaceDao().upsert(ws)
+        if (seedSampleData) {
+            DatabaseSeeder.seedStarterDataForSectorCompany(
+                db = db,
+                companyId = id,
+                sectorCode = resolvedSectorCode,
+                companyName = ws.name
+            )
+        }
+        _activeCompanyId.value = id
+        return ws
+    }
+
+    suspend fun addCustomSector(
+        displayName: String,
+        tagline: String = "",
+        baseTemplateCode: String = "BTP"
+    ): CustomSectorEntity {
+        val cleanName = displayName.trim().ifBlank { "تخصص مخصص" }
+        val code = "CUSTOM_${UUID.randomUUID().toString().replace("-", "").take(8).uppercase()}"
+        val entity = CustomSectorEntity(
+            code = code,
+            displayName = cleanName,
+            tagline = tagline.trim(),
+            baseTemplateCode = baseTemplateCode
+        )
+        db.customSectorDao().upsert(entity)
+        return entity
+    }
+
+    suspend fun seedSectorStarterDataIfEmpty(companyId: String, sectorCode: String, companyName: String) {
+        DatabaseSeeder.seedStarterDataForSectorCompany(db, companyId, sectorCode, companyName)
+    }
 
     // Initialization / Seeding
     suspend fun initializeOfflineData() {
@@ -40,7 +133,7 @@ class BtpRepository(
     }
 
     suspend fun resetSampleData() {
-        DatabaseSeeder.resetAndSeedSampleData(db)
+        DatabaseSeeder.resetAndSeedSampleData(db, _activeCompanyId.value)
     }
 
     // Users & Auth
@@ -187,15 +280,18 @@ class BtpRepository(
         recordSyncOperation("DEVICE_SESSION", deviceId, "UPDATE", "Revoke device #$deviceId")
     }
 
-    // Projects
-    val projects: Flow<List<ProjectEntity>> = db.projectDao().observeAll()
+    // Projects (scoped to active company)
+    val projects: Flow<List<ProjectEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.projectDao().observeByCompany(cid)
+    }
     suspend fun saveProject(project: ProjectEntity) {
         val isCreate = project.id == 0L
-        val id = if (isCreate) db.projectDao().insert(project) else {
-            db.projectDao().update(project)
-            project.id
+        val scoped = if (isCreate) project.copy(companyId = _activeCompanyId.value) else project
+        val id = if (isCreate) db.projectDao().insert(scoped) else {
+            db.projectDao().update(scoped)
+            scoped.id
         }
-        recordSyncOperation("PROJECT", id, if (isCreate) "CREATE" else "UPDATE", project.name)
+        recordSyncOperation("PROJECT", id, if (isCreate) "CREATE" else "UPDATE", scoped.name)
     }
     suspend fun deleteProject(project: ProjectEntity) {
         db.projectDao().delete(project)
@@ -203,14 +299,17 @@ class BtpRepository(
     }
 
     // Sites
-    val sites: Flow<List<SiteEntity>> = db.siteDao().observeAll()
+    val sites: Flow<List<SiteEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.siteDao().observeByCompany(cid)
+    }
     suspend fun saveSite(site: SiteEntity) {
         val isCreate = site.id == 0L
-        val id = if (isCreate) db.siteDao().insert(site) else {
-            db.siteDao().update(site)
-            site.id
+        val scoped = if (isCreate) site.copy(companyId = _activeCompanyId.value) else site
+        val id = if (isCreate) db.siteDao().insert(scoped) else {
+            db.siteDao().update(scoped)
+            scoped.id
         }
-        recordSyncOperation("SITE", id, if (isCreate) "CREATE" else "UPDATE", site.name)
+        recordSyncOperation("SITE", id, if (isCreate) "CREATE" else "UPDATE", scoped.name)
     }
     suspend fun deleteSite(site: SiteEntity) {
         db.siteDao().delete(site)
@@ -218,25 +317,30 @@ class BtpRepository(
     }
 
     // Schedule Tasks
-    val scheduleTasks: Flow<List<ScheduleTaskEntity>> = db.scheduleTaskDao().observeAll()
+    val scheduleTasks: Flow<List<ScheduleTaskEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.scheduleTaskDao().observeByCompany(cid)
+    }
     suspend fun saveScheduleTask(task: ScheduleTaskEntity) {
         val isCreate = task.id == 0L
-        val id = if (isCreate) db.scheduleTaskDao().insert(task) else {
-            db.scheduleTaskDao().update(task)
-            task.id
+        val cid = _activeCompanyId.value
+        val scoped = if (isCreate) task.copy(companyId = cid) else task
+        val id = if (isCreate) db.scheduleTaskDao().insert(scoped) else {
+            db.scheduleTaskDao().update(scoped)
+            scoped.id
         }
-        recordSyncOperation("TASK", id, if (isCreate) "CREATE" else "UPDATE", task.title)
+        recordSyncOperation("TASK", id, if (isCreate) "CREATE" else "UPDATE", scoped.title)
         if (isCreate) {
             db.notificationDao().insert(
                 NotificationEntity(
                     category = "TASKS",
-                    title = task.title,
-                    message = "${task.projectName} • ${task.dueDate}",
+                    title = scoped.title,
+                    message = "${scoped.projectName} • ${scoped.dueDate}",
                     targetTab = "PROJECTS",
                     targetSubTab = 2,
                     relatedEntityId = id,
                     isRead = false,
-                    audience = "ALL"
+                    audience = "ALL",
+                    companyId = cid
                 )
             )
         }
@@ -255,14 +359,17 @@ class BtpRepository(
     }
 
     // Employees
-    val employees: Flow<List<EmployeeEntity>> = db.employeeDao().observeAll()
+    val employees: Flow<List<EmployeeEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.employeeDao().observeByCompany(cid)
+    }
     suspend fun saveEmployee(employee: EmployeeEntity) {
         val isCreate = employee.id == 0L
-        val id = if (isCreate) db.employeeDao().insert(employee) else {
-            db.employeeDao().update(employee)
-            employee.id
+        val scoped = if (isCreate) employee.copy(companyId = _activeCompanyId.value) else employee
+        val id = if (isCreate) db.employeeDao().insert(scoped) else {
+            db.employeeDao().update(scoped)
+            scoped.id
         }
-        recordSyncOperation("EMPLOYEE", id, if (isCreate) "CREATE" else "UPDATE", employee.fullName)
+        recordSyncOperation("EMPLOYEE", id, if (isCreate) "CREATE" else "UPDATE", scoped.fullName)
     }
     suspend fun deleteEmployee(employee: EmployeeEntity) {
         db.employeeDao().delete(employee)
@@ -270,16 +377,21 @@ class BtpRepository(
     }
 
     // Equipment & Fault Reporting
-    val equipment: Flow<List<EquipmentEntity>> = db.equipmentDao().observeAll()
-    val equipmentFaults: Flow<List<EquipmentFaultEntity>> = db.equipmentFaultDao().observeAll()
+    val equipment: Flow<List<EquipmentEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.equipmentDao().observeByCompany(cid)
+    }
+    val equipmentFaults: Flow<List<EquipmentFaultEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.equipmentFaultDao().observeByCompany(cid)
+    }
 
     suspend fun saveEquipment(item: EquipmentEntity) {
         val isCreate = item.id == 0L
-        val id = if (isCreate) db.equipmentDao().insert(item) else {
-            db.equipmentDao().update(item)
-            item.id
+        val scoped = if (isCreate) item.copy(companyId = _activeCompanyId.value) else item
+        val id = if (isCreate) db.equipmentDao().insert(scoped) else {
+            db.equipmentDao().update(scoped)
+            scoped.id
         }
-        recordSyncOperation("EQUIPMENT", id, if (isCreate) "CREATE" else "UPDATE", item.name)
+        recordSyncOperation("EQUIPMENT", id, if (isCreate) "CREATE" else "UPDATE", scoped.name)
     }
     suspend fun deleteEquipment(item: EquipmentEntity) {
         db.equipmentDao().delete(item)
@@ -293,6 +405,7 @@ class BtpRepository(
         description: String,
         reporter: UserAccountEntity
     ): Long {
+        val cid = _activeCompanyId.value
         val faultId = db.equipmentFaultDao().insert(
             EquipmentFaultEntity(
                 equipmentName = equipmentName.trim(),
@@ -300,12 +413,13 @@ class BtpRepository(
                 severity = severity,
                 description = description.trim(),
                 reportedByUserId = reporter.id,
-                reportedByName = reporter.fullName
+                reportedByName = reporter.fullName,
+                companyId = cid
             )
         )
-        // Put matching equipment into maintenance status automatically
-        val allEquipment = db.equipmentDao().observeAll().first()
-        allEquipment.firstOrNull {
+        // Put matching equipment into maintenance status automatically within active company
+        val companyEquipment = db.equipmentDao().observeByCompany(cid).first()
+        companyEquipment.firstOrNull {
             it.name.equals(equipmentName.trim(), ignoreCase = true) ||
                 equipmentName.contains(it.code, ignoreCase = true)
         }?.let { eq ->
@@ -320,7 +434,8 @@ class BtpRepository(
                 targetSubTab = 1,
                 relatedEntityId = faultId,
                 isRead = false,
-                audience = "ALL"
+                audience = "ALL",
+                companyId = cid
             )
         )
         recordSyncOperation("EQUIPMENT_FAULT", faultId, "CREATE", "${equipmentName.trim()} - $severity")
@@ -328,14 +443,17 @@ class BtpRepository(
     }
 
     // Materials
-    val materials: Flow<List<MaterialEntity>> = db.materialDao().observeAll()
+    val materials: Flow<List<MaterialEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.materialDao().observeByCompany(cid)
+    }
     suspend fun saveMaterial(material: MaterialEntity) {
         val isCreate = material.id == 0L
-        val id = if (isCreate) db.materialDao().insert(material) else {
-            db.materialDao().update(material)
-            material.id
+        val scoped = if (isCreate) material.copy(companyId = _activeCompanyId.value) else material
+        val id = if (isCreate) db.materialDao().insert(scoped) else {
+            db.materialDao().update(scoped)
+            scoped.id
         }
-        recordSyncOperation("MATERIAL", id, if (isCreate) "CREATE" else "UPDATE", material.name)
+        recordSyncOperation("MATERIAL", id, if (isCreate) "CREATE" else "UPDATE", scoped.name)
     }
     suspend fun deleteMaterial(material: MaterialEntity) {
         db.materialDao().delete(material)
@@ -343,14 +461,17 @@ class BtpRepository(
     }
 
     // Expenses
-    val expenses: Flow<List<ExpenseEntity>> = db.expenseDao().observeAll()
+    val expenses: Flow<List<ExpenseEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.expenseDao().observeByCompany(cid)
+    }
     suspend fun saveExpense(expense: ExpenseEntity) {
         val isCreate = expense.id == 0L
-        val id = if (isCreate) db.expenseDao().insert(expense) else {
-            db.expenseDao().update(expense)
-            expense.id
+        val scoped = if (isCreate) expense.copy(companyId = _activeCompanyId.value) else expense
+        val id = if (isCreate) db.expenseDao().insert(scoped) else {
+            db.expenseDao().update(scoped)
+            scoped.id
         }
-        recordSyncOperation("EXPENSE", id, if (isCreate) "CREATE" else "UPDATE", expense.title)
+        recordSyncOperation("EXPENSE", id, if (isCreate) "CREATE" else "UPDATE", scoped.title)
     }
     suspend fun deleteExpense(expense: ExpenseEntity) {
         db.expenseDao().delete(expense)
@@ -358,14 +479,17 @@ class BtpRepository(
     }
 
     // Invoices
-    val invoices: Flow<List<InvoiceEntity>> = db.invoiceDao().observeAll()
+    val invoices: Flow<List<InvoiceEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.invoiceDao().observeByCompany(cid)
+    }
     suspend fun saveInvoice(invoice: InvoiceEntity) {
         val isCreate = invoice.id == 0L
-        val id = if (isCreate) db.invoiceDao().insert(invoice) else {
-            db.invoiceDao().update(invoice)
-            invoice.id
+        val scoped = if (isCreate) invoice.copy(companyId = _activeCompanyId.value) else invoice
+        val id = if (isCreate) db.invoiceDao().insert(scoped) else {
+            db.invoiceDao().update(scoped)
+            scoped.id
         }
-        recordSyncOperation("INVOICE", id, if (isCreate) "CREATE" else "UPDATE", invoice.invoiceNumber)
+        recordSyncOperation("INVOICE", id, if (isCreate) "CREATE" else "UPDATE", scoped.invoiceNumber)
     }
     suspend fun recordInvoicePayment(invoice: InvoiceEntity, addedAmount: Double) {
         val newPaid = (invoice.paidAmount + addedAmount).coerceIn(0.0, invoice.totalAmount)
@@ -383,14 +507,17 @@ class BtpRepository(
     }
 
     // Clients
-    val clients: Flow<List<ClientEntity>> = db.clientDao().observeAll()
+    val clients: Flow<List<ClientEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.clientDao().observeByCompany(cid)
+    }
     suspend fun saveClient(client: ClientEntity) {
         val isCreate = client.id == 0L
-        val id = if (isCreate) db.clientDao().insert(client) else {
-            db.clientDao().update(client)
-            client.id
+        val scoped = if (isCreate) client.copy(companyId = _activeCompanyId.value) else client
+        val id = if (isCreate) db.clientDao().insert(scoped) else {
+            db.clientDao().update(scoped)
+            scoped.id
         }
-        recordSyncOperation("CLIENT", id, if (isCreate) "CREATE" else "UPDATE", client.name)
+        recordSyncOperation("CLIENT", id, if (isCreate) "CREATE" else "UPDATE", scoped.name)
     }
     suspend fun deleteClient(client: ClientEntity) {
         db.clientDao().delete(client)
@@ -398,14 +525,17 @@ class BtpRepository(
     }
 
     // Suppliers
-    val suppliers: Flow<List<SupplierEntity>> = db.supplierDao().observeAll()
+    val suppliers: Flow<List<SupplierEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.supplierDao().observeByCompany(cid)
+    }
     suspend fun saveSupplier(supplier: SupplierEntity) {
         val isCreate = supplier.id == 0L
-        val id = if (isCreate) db.supplierDao().insert(supplier) else {
-            db.supplierDao().update(supplier)
-            supplier.id
+        val scoped = if (isCreate) supplier.copy(companyId = _activeCompanyId.value) else supplier
+        val id = if (isCreate) db.supplierDao().insert(scoped) else {
+            db.supplierDao().update(scoped)
+            scoped.id
         }
-        recordSyncOperation("SUPPLIER", id, if (isCreate) "CREATE" else "UPDATE", supplier.name)
+        recordSyncOperation("SUPPLIER", id, if (isCreate) "CREATE" else "UPDATE", scoped.name)
     }
     suspend fun deleteSupplier(supplier: SupplierEntity) {
         db.supplierDao().delete(supplier)
@@ -413,7 +543,9 @@ class BtpRepository(
     }
 
     // BTP Chat
-    val chatChannels: Flow<List<ChatChannelEntity>> = db.chatChannelDao().observeAll()
+    val chatChannels: Flow<List<ChatChannelEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.chatChannelDao().observeByCompany(cid)
+    }
     val allChatMessages: Flow<List<ChatMessageEntity>> = db.chatMessageDao().observeAll()
 
     fun observeChannelMessages(channelId: Long): Flow<List<ChatMessageEntity>> =
@@ -472,7 +604,8 @@ class BtpRepository(
                 participantIdsCsv = participantIdsCsv,
                 lastMessagePreview = "",
                 lastMessageAt = System.currentTimeMillis(),
-                unreadCount = 0
+                unreadCount = 0,
+                companyId = _activeCompanyId.value
             )
         )
         recordSyncOperation("CHAT_CHANNEL", id, "CREATE", name.trim())
@@ -490,7 +623,9 @@ class BtpRepository(
     }
 
     // Notifications & Preferences
-    val notifications: Flow<List<NotificationEntity>> = db.notificationDao().observeAll()
+    val notifications: Flow<List<NotificationEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.notificationDao().observeByCompany(cid)
+    }
 
     fun observeNotificationPreferences(userId: Long): Flow<List<NotificationPreferenceEntity>> =
         db.notificationPreferenceDao().observeForUser(userId)

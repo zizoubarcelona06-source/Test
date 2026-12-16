@@ -32,15 +32,21 @@ class AppContainer(application: Application) {
     }
 
     val syncCoordinator: SyncCoordinator by lazy {
-        SyncCoordinator(application, database) {
-            cloudSyncRepository.pushPendingOutboxToCloud()
-        }
+        SyncCoordinator(
+            context = application,
+            db = database,
+            canSyncToCloud = { cloudSyncRepository.workspaceState.value.isCloudLinked },
+            cloudPushHandler = { cloudSyncRepository.pushPendingOutboxToCloud() }
+        )
     }
 
     val repository: BtpRepository by lazy {
         BtpRepository(database).also { repo ->
             repo.onOutboxChanged = {
                 syncCoordinator.triggerAutoSync(force = false)
+            }
+            cloudSyncRepository.onActiveCompanyResolved = { companyId ->
+                repo.setActiveCompanyId(companyId)
             }
         }
     }

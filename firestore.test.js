@@ -63,6 +63,9 @@ async function seedCompanyWorkspace(companyId = 'comp_btp_1', inviteCode = 'BTP7
       inviteCode,
       ownerId: 'uid_admin',
       memberUids: ['uid_admin', 'uid_eng', 'uid_acc'],
+      sectorCode: 'BTP',
+      customSectorTitle: '',
+      customSectorTagline: '',
       createdAt: now,
       updatedAt: now
     });
@@ -439,4 +442,87 @@ test('rejects invalid schemas, negative values, immutable createdAt changes, and
       .get()
   );
   assert.equal(msgSnap.size, 1);
+});
+
+test('validates equipment imageUri schema and isolates multi-company sector workspaces', async () => {
+  await seedCompanyWorkspace('comp_btp_1', 'BTP7K9M2');
+  const adminDb = dbFor('uid_admin');
+  const otherCompanyOwnerDb = dbFor('uid_elec_owner');
+
+  // Other user creates an ELECTRICITY sector company
+  await assertSucceeds(
+    otherCompanyOwnerDb.collection('companies').doc('comp_elec_2').set({
+      name: 'شركة الكهرباء الجزائرية',
+      currencySymbol: 'د.ج',
+      inviteCode: 'ELEC2026',
+      ownerId: 'uid_elec_owner',
+      memberUids: ['uid_elec_owner'],
+      sectorCode: 'ELECTRICITY',
+      customSectorTitle: '',
+      customSectorTagline: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  await assertSucceeds(
+    otherCompanyOwnerDb.collection('companies').doc('comp_elec_2').collection('members').doc('uid_elec_owner').set({
+      uid: 'uid_elec_owner',
+      companyId: 'comp_elec_2',
+      fullName: 'مدير الكهرباء',
+      email: 'elec@dz.com',
+      photoUrl: '',
+      role: 'مدير عام',
+      branchName: 'الجزائر',
+      preferredLanguageCode: 'ar',
+      inviteCode: 'ELEC2026',
+      active: true,
+      joinedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Admin of comp_btp_1 writes equipment with imageUri
+  await assertSucceeds(
+    adminDb.collection('companies').doc('comp_btp_1').collection('equipment').doc('eq_1').set({
+      name: 'حفارة هيدروليكية',
+      code: 'EQ-101',
+      category: 'حفارة',
+      status: 'في الخدمة',
+      assignedSiteName: 'ورشة 1',
+      nextMaintenanceDate: '2026-12-30',
+      hourlyCost: 4500.0,
+      imageUri: 'file:///data/user/0/app/files/equipment_photos/eq_1.jpg',
+      companyId: 'comp_btp_1',
+      updatedBy: 'uid_admin',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Missing imageUri fails equipment schema validation
+  await assertFails(
+    adminDb.collection('companies').doc('comp_btp_1').collection('equipment').doc('eq_bad').set({
+      name: 'شاحنة',
+      code: 'EQ-102',
+      category: 'شاحنة',
+      status: 'متاح',
+      assignedSiteName: 'ورشة 1',
+      nextMaintenanceDate: '2026-12-30',
+      hourlyCost: 3000.0,
+      companyId: 'comp_btp_1',
+      updatedBy: 'uid_admin',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Owner of comp_elec_2 cannot read comp_btp_1 equipment
+  await assertFails(
+    otherCompanyOwnerDb.collection('companies').doc('comp_btp_1').collection('equipment').get()
+  );
+  // Owner of comp_btp_1 cannot read comp_elec_2
+  await assertFails(
+    adminDb.collection('companies').doc('comp_elec_2').get()
+  );
 });

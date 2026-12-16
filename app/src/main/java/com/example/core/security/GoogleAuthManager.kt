@@ -8,6 +8,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -52,7 +53,8 @@ class GoogleAuthManager(private val appContext: Context) {
             if (webClientId.isBlank()) {
                 return GoogleSignInOutcome.Error("Missing Firebase configuration (google-services.json)")
             }
-            val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(webClientId).build()
+            val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(webClientId)
+                .build()
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(signInWithGoogleOption)
                 .build()

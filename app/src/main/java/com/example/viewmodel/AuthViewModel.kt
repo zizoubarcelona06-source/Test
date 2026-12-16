@@ -5,10 +5,14 @@ import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.localization.AppLanguage
+import com.example.core.sector.IndustrySector
 import com.example.core.security.AppPreferences
 import com.example.core.security.GoogleAuthManager
 import com.example.core.security.GoogleSignInOutcome
 import com.example.core.security.SessionManager
+import com.example.data.local.entity.CompanyWorkspaceEntity
+import com.example.data.local.entity.CustomSectorEntity
+import com.example.data.local.entity.DEFAULT_COMPANY_ID
 import com.example.data.local.entity.UserAccountEntity
 import com.example.data.remote.CloudSyncRepository
 import com.example.data.remote.CloudWorkspaceState
@@ -51,6 +55,12 @@ class AuthViewModel(
     val workspaceState: StateFlow<CloudWorkspaceState> = cloudSyncRepository.workspaceState
     val companyMembers: StateFlow<List<FsCompanyMember>> = cloudSyncRepository.companyMembers
 
+    val companyWorkspaces: StateFlow<List<CompanyWorkspaceEntity>> = repository.companyWorkspaces
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val customSectors: StateFlow<List<CustomSectorEntity>> = repository.customSectors
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _workspaceBannerDismissed = MutableStateFlow(false)
     val workspaceBannerDismissed: StateFlow<Boolean> = _workspaceBannerDismissed.asStateFlow()
 
@@ -58,6 +68,13 @@ class AuthViewModel(
         viewModelScope.launch {
             try {
                 repository.initializeOfflineData()
+                val prefs = sessionManager.preferencesFlow.first()
+                if (prefs.activeCompanyId.isNotBlank()) {
+                    repository.setActiveCompanyId(prefs.activeCompanyId)
+                } else {
+                    repository.setActiveCompanyId(DEFAULT_COMPANY_ID)
+                }
+
                 val firebaseUser = googleAuthManager.currentFirebaseUser
                 if (firebaseUser != null) {
                     val synced = cloudSyncRepository.syncGoogleUserOnSignIn(firebaseUser)
@@ -74,7 +91,6 @@ class AuthViewModel(
                     }
                 }
 
-                val prefs = sessionManager.preferencesFlow.first()
                 val restoredUser = prefs.loggedInUserId?.let { id ->
                     repository.getUserById(id)?.takeIf { it.isActive }
                 }
@@ -172,15 +188,31 @@ class AuthViewModel(
     fun createCompanyWorkspace(
         companyName: String,
         currencySymbol: String,
-        defaultInviteRole: String = "مهندس موقع"
+        defaultInviteRole: String = "مهندس موقع",
+        sectorCode: String = IndustrySector.BTP.code,
+        customSectorTitle: String = "",
+        customSectorTagline: String = ""
     ) {
         val current = _uiState.value.currentUser ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            var resolvedCode = sectorCode
+            if (customSectorTitle.isNotBlank() && !sectorCode.startsWith("CUSTOM_")) {
+                val created = repository.addCustomSector(
+                    displayName = customSectorTitle,
+                    tagline = customSectorTagline,
+                    baseTemplateCode = sectorCode
+                )
+                resolvedCode = created.code
+            }
             val result = cloudSyncRepository.createCompanyWorkspace(
                 companyName = companyName,
                 currencySymbol = currencySymbol,
                 defaultInviteRole = defaultInviteRole,
+                sectorCode = resolvedCode,
+                customSectorTitle = customSectorTitle,
+                customSectorTagline = customSectorTagline,
+                sourceCompanyId = repository.activeCompanyId.value,
                 currentUser = current
             )
             result.onSuccess {
@@ -202,6 +234,71 @@ class AuthViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun registerLocalCompanyWithSector(
+        companyName: String,
+        sectorCode: String,
+        currencySymbol: String,
+        customSectorTitle: String = "",
+        customSectorTagline: String = "",
+        defaultInviteRole: String = "مهندس موقع",
+        syncToCloudIfSignedIn: Boolean = true
+    ) {
+        viewModelScope.launch {
+            if (syncToCloudIfSignedIn && googleAuthManager.currentFirebaseUser != null && _uiState.value.currentUser != null) {
+                createCompanyWorkspace(
+                    companyName = companyName,
+                    currencySymbol = currencySymbol,
+                    defaultInviteRole = defaultInviteRole,
+                    sectorCode = sectorCode,
+                    customSectorTitle = customSectorTitle,
+                    customSectorTagline = customSectorTagline
+                )
+            } else {
+                val ws = repository.createLocalCompanyWithSector(
+                    name = companyName,
+                    sectorCode = sectorCode,
+                    currencySymbol = currencySymbol,
+                    customSectorTitle = customSectorTitle,
+                    customSectorTagline = customSectorTagline
+                )
+                sessionManager.setActiveCompanyAndSector(
+                    companyId = ws.id,
+                    companyName = ws.name,
+                    currencySymbol = ws.currencySymbol,
+                    sectorCode = ws.sectorCode,
+                    inviteCode = ws.inviteCode
+                )
+                _uiState.update { it.copy(statusMessage = "MSG_COMPANY_SAVED", errorMessage = null) }
+            }
+        }
+    }
+
+    fun switchActiveCompany(workspace: CompanyWorkspaceEntity) {
+        viewModelScope.launch {
+            repository.setActiveCompanyId(workspace.id)
+            sessionManager.setActiveCompanyAndSector(
+                companyId = workspace.id,
+                companyName = workspace.name,
+                currencySymbol = workspace.currencySymbol,
+                sectorCode = workspace.sectorCode,
+                inviteCode = workspace.inviteCode
+            )
+            if (workspace.isCloudLinked && googleAuthManager.currentFirebaseUser != null) {
+                val uid = googleAuthManager.currentFirebaseUser!!.uid
+                val role = _uiState.value.currentUser?.role ?: "مهندس موقع"
+                cloudSyncRepository.startCompanyListeners(workspace.id, role, uid)
+            }
+            _uiState.update { it.copy(statusMessage = "MSG_COMPANY_SAVED", errorMessage = null) }
+        }
+    }
+
+    fun createCustomSector(displayName: String, tagline: String, baseTemplateCode: String = "BTP") {
+        viewModelScope.launch {
+            val sector = repository.addCustomSector(displayName, tagline, baseTemplateCode)
+            sessionManager.setActiveSector(sector.code)
         }
     }
 

@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brightness6
@@ -62,12 +64,27 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.localization.cloudStringsFor
+import com.example.core.sector.SectorCatalog
+import com.example.core.sector.SectorProfile
 import com.example.core.security.AppPreferences
+import com.example.core.security.RolePermissionPolicy
+import com.example.core.security.RolePermissions
 import com.example.core.util.Formatters
 import com.example.data.local.entity.BtpConstants
 import com.example.data.local.entity.UserAccountEntity
+import com.example.data.remote.CloudWorkspaceState
+import com.example.data.remote.FsCompanyMember
 import com.example.ui.components.BtpBrandEmblem
 import com.example.ui.components.BtpDropdownField
 import com.example.ui.components.BtpInputField
@@ -79,6 +96,7 @@ import com.example.ui.components.ProjectBudgetBarsChart
 import com.example.ui.components.StatKpiCard
 import com.example.ui.components.StatusChip
 import com.example.ui.theme.AmberSecondary
+import com.example.ui.theme.NavyContainer
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.StatusDangerBg
@@ -105,10 +123,22 @@ fun ReportsAndSecurityScreen(
     onUpdateCompanySettings: (companyName: String, currency: String) -> Unit,
     onResetSampleData: () -> Unit,
     onLogout: () -> Unit,
-    onClearMessages: () -> Unit
+    onClearMessages: () -> Unit,
+    workspaceState: CloudWorkspaceState = CloudWorkspaceState(),
+    companyMembers: List<FsCompanyMember> = emptyList(),
+    sectorProfile: SectorProfile = SectorCatalog.resolve("BTP", currentLanguage),
+    onOpenCompanySwitcher: () -> Unit = {},
+    onOpenCloudWorkspace: () -> Unit = {},
+    onUpdateCloudMemberRole: (memberUid: String, newRole: String) -> Unit = { _, _ -> },
+    permissions: RolePermissions = RolePermissionPolicy.permissionsFor("مدير عام"),
+    reportsListState: LazyListState = rememberLazyListState(),
+    securityListState: LazyListState = rememberLazyListState()
 ) {
     val strings = LocalAppStrings.current
+    val cs = remember(currentLanguage) { cloudStringsFor(currentLanguage) }
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var copiedInviteCode by remember { mutableStateOf(false) }
     var showCreateUserDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var showCompanySettingsDialog by remember { mutableStateOf(false) }
@@ -154,6 +184,7 @@ fun ReportsAndSecurityScreen(
 
             if (selectedSubTab == 0) {
                 LazyColumn(
+                    state = reportsListState,
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -387,6 +418,7 @@ fun ReportsAndSecurityScreen(
             } else {
                 // Security, Users & Company Settings Tab
                 LazyColumn(
+                    state = securityListState,
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -394,6 +426,13 @@ fun ReportsAndSecurityScreen(
                         item {
                             val isError = authState.errorMessage != null
                             val rawMsg = authState.errorMessage ?: authState.statusMessage ?: ""
+                            val resolvedMsg = when (rawMsg) {
+                                "ERR_GOOGLE_SIGN_IN" -> cs.errGoogleSignInFailed
+                                "ERR_INVALID_INVITE_CODE" -> cs.errInvalidInviteCode
+                                "MSG_COMPANY_CREATED" -> cs.msgCompanyCreated
+                                "MSG_COMPANY_JOINED" -> cs.msgCompanyJoined
+                                else -> strings.authErrorText(rawMsg)
+                            }
                             Surface(
                                 color = if (isError) StatusDangerBg else StatusSuccessBg,
                                 shape = RoundedCornerShape(12.dp),
@@ -405,7 +444,7 @@ fun ReportsAndSecurityScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = strings.authErrorText(rawMsg),
+                                        text = resolvedMsg,
                                         color = if (isError) StatusDanger else StatusSuccess,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
@@ -507,6 +546,85 @@ fun ReportsAndSecurityScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Surface(
+                                    color = sectorProfile.primaryColor.copy(alpha = 0.09f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, sectorProfile.primaryColor.copy(alpha = 0.25f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = sectorProfile.emblemRes),
+                                            contentDescription = sectorProfile.displayName,
+                                            modifier = Modifier.width(28.dp).height(28.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${cs.sectorSelectLabel}: ${sectorProfile.displayName}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = if (workspaceState.isCloudLinked) cs.cloudConnectedBadge else cs.localOnlyBadge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (workspaceState.isCloudLinked) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        OutlinedButton(onClick = onOpenCompanySwitcher) {
+                                            Icon(Icons.Default.SwapHoriz, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(cs.switchCompanyBtn)
+                                        }
+                                    }
+                                }
+                                if (workspaceState.isCloudLinked && workspaceState.inviteCode.isNotBlank()) {
+                                    Surface(
+                                        color = NavyContainer.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(cs.inviteCodeLabel, style = MaterialTheme.typography.labelSmall)
+                                                Text(
+                                                    text = workspaceState.inviteCode,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = NavyPrimary
+                                                )
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    clipboard.setText(AnnotatedString(workspaceState.inviteCode))
+                                                    copiedInviteCode = true
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
+                                            ) {
+                                                Icon(Icons.Default.ContentCopy, contentDescription = null)
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(if (copiedInviteCode) cs.inviteCodeCopied else cs.copyInviteCodeBtn)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = onOpenCloudWorkspace,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Default.GroupAdd, contentDescription = null, tint = AmberSecondary)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(cs.workspaceSetupTitle)
+                                    }
+                                }
                                 OutlinedButton(
                                     onClick = { showCompanySettingsDialog = true },
                                     shape = RoundedCornerShape(12.dp),
@@ -568,74 +686,128 @@ fun ReportsAndSecurityScreen(
                         }
                     }
 
-                    // Users Management Header
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                BtpUnifiedModuleIcon(
-                                    icon = Icons.Outlined.AddModerator,
-                                    isAccentOrange = false,
-                                    size = 36.dp
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(strings.userAccountsTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            }
-                            Button(
-                                onClick = { showCreateUserDialog = true },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary, contentColor = Color.White),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Default.PersonAdd, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(strings.newAccountBtn, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    if (isWideTablet) {
-                        val userRows = allUsers.chunked(2)
-                        items(userRows) { rowUsers ->
+                    // Users & Workspace Role Management (RBAC: admin / canManageUsers only)
+                    if (permissions.canManageUsers) {
+                        item {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                rowUsers.forEach { user ->
-                                    UserAccountRowCard(
-                                        user = user,
-                                        onToggleActive = { onToggleUserActive(user) },
-                                        modifier = Modifier.weight(1f)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    BtpUnifiedModuleIcon(
+                                        icon = Icons.Outlined.AddModerator,
+                                        isAccentOrange = false,
+                                        size = 36.dp
                                     )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(strings.userAccountsTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 }
-                                if (rowUsers.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                Button(
+                                    onClick = { showCreateUserDialog = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary, contentColor = Color.White),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Default.PersonAdd, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(strings.newAccountBtn, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
-                    } else {
-                        items(allUsers, key = { it.id }) { user ->
-                            UserAccountRowCard(
-                                user = user,
-                                onToggleActive = { onToggleUserActive(user) }
-                            )
-                        }
-                    }
 
-                    item {
-                        OutlinedButton(
-                            onClick = { showResetConfirmDialog = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, StatusDanger.copy(alpha = 0.55f))
-                        ) {
-                            Icon(Icons.Default.RestartAlt, contentDescription = null, tint = StatusDanger)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(strings.resetDemoDataBtn, color = StatusDanger, fontWeight = FontWeight.Bold)
+                        if (isWideTablet) {
+                            val userRows = allUsers.chunked(2)
+                            items(userRows) { rowUsers ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    rowUsers.forEach { user ->
+                                        UserAccountRowCard(
+                                            user = user,
+                                            onToggleActive = { onToggleUserActive(user) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (rowUsers.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        } else {
+                            items(allUsers, key = { it.id }) { user ->
+                                UserAccountRowCard(
+                                    user = user,
+                                    onToggleActive = { onToggleUserActive(user) }
+                                )
+                            }
+                        }
+
+                        if (companyMembers.isNotEmpty()) {
+                            item {
+                                Text(
+                                    text = cs.companyMembersTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            items(companyMembers, key = { it.uid }) { member ->
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = member.fullName.ifBlank { member.email },
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = member.email,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Icon(Icons.Default.CloudDone, contentDescription = null, tint = StatusSuccess)
+                                        }
+                                        BtpDropdownField(
+                                            label = strings.rolePermissionLabel,
+                                            selectedValue = member.role,
+                                            options = BtpConstants.userRoles,
+                                            optionLabel = { strings.topBar.translateRole(it) },
+                                            onOptionSelected = { newRole ->
+                                                onUpdateCloudMemberRole(member.uid, newRole)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            OutlinedButton(
+                                onClick = { showResetConfirmDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, StatusDanger.copy(alpha = 0.55f))
+                            ) {
+                                Icon(Icons.Default.RestartAlt, contentDescription = null, tint = StatusDanger)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(strings.resetDemoDataBtn, color = StatusDanger, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

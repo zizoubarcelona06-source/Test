@@ -2,6 +2,7 @@ package com.example.ui.screens.resources
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -45,12 +48,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.security.RolePermissionPolicy
+import com.example.core.security.RolePermissions
+import com.example.core.util.EquipmentImageArtwork
 import com.example.core.util.Formatters
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.EquipmentEntity
@@ -86,7 +94,16 @@ fun ResourcesHubScreen(
     onDeleteEquipment: (EquipmentEntity) -> Unit,
     onAdjustMaterialStock: (MaterialEntity, Double) -> Unit,
     onSaveMaterial: (MaterialEntity) -> Unit,
-    onDeleteMaterial: (MaterialEntity) -> Unit
+    onDeleteMaterial: (MaterialEntity) -> Unit,
+    suggestedEquipmentCategories: List<String> = emptyList(),
+    currentLanguage: AppLanguage = AppLanguage.AR,
+    permissions: RolePermissions = RolePermissionPolicy.permissionsFor("مدير عام"),
+    employeesListState: LazyListState = rememberLazyListState(),
+    equipmentListState: LazyListState = rememberLazyListState(),
+    materialsListState: LazyListState = rememberLazyListState(),
+    onOpenEmployeeDetail: (EmployeeEntity) -> Unit = {},
+    onOpenEquipmentDetail: (EquipmentEntity) -> Unit = {},
+    onOpenMaterialDetail: (MaterialEntity) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     var editingEmployee by remember { mutableStateOf<EmployeeEntity?>(null) }
@@ -106,34 +123,41 @@ fun ResourcesHubScreen(
         1 -> uiState.equipment.size
         else -> uiState.materials.size
     }
+    val canCreateCurrent = when (selectedSubTab) {
+        0 -> permissions.canAddEmployee
+        1 -> permissions.canAddEquipment
+        else -> permissions.canAddEquipment || permissions.canAddProject || permissions.canAddEmployee
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    when (selectedSubTab) {
-                        0 -> {
-                            editingEmployee = null
-                            showEmployeeDialog = true
+            if (canCreateCurrent) {
+                FloatingActionButton(
+                    onClick = {
+                        when (selectedSubTab) {
+                            0 -> {
+                                editingEmployee = null
+                                showEmployeeDialog = true
+                            }
+                            1 -> {
+                                editingEquipment = null
+                                showEquipmentDialog = true
+                            }
+                            else -> {
+                                editingMaterial = null
+                                showMaterialDialog = true
+                            }
                         }
-                        1 -> {
-                            editingEquipment = null
-                            showEquipmentDialog = true
-                        }
-                        else -> {
-                            editingMaterial = null
-                            showMaterialDialog = true
-                        }
-                    }
-                },
-                containerColor = AmberSecondary,
-                contentColor = Color.White,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.testTag("resources_fab_add")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = strings.addNew)
+                    },
+                    containerColor = AmberSecondary,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.testTag("resources_fab_add")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = strings.addNew)
+                }
             }
         }
     ) { innerPadding ->
@@ -221,19 +245,22 @@ fun ResourcesHubScreen(
                                 icon = Icons.Outlined.Badge,
                                 title = strings.emptyEmployeesTitle,
                                 subtitle = strings.emptyEmployeesSub,
-                                actionLabel = strings.addEmployee,
-                                onAction = {
-                                    editingEmployee = null
-                                    showEmployeeDialog = true
-                                }
+                                actionLabel = if (permissions.canAddEmployee) strings.addEmployee else null,
+                                onAction = if (permissions.canAddEmployee) {
+                                    {
+                                        editingEmployee = null
+                                        showEmployeeDialog = true
+                                    }
+                                } else null
                             )
                         } else if (twoColumns) {
                             val rows = uiState.employees.chunked(2)
                             LazyColumn(
+                                state = employeesListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(rows) { rowItems ->
+                                items(rows, key = { it.first().id }) { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -242,6 +269,8 @@ fun ResourcesHubScreen(
                                             EmployeeCard(
                                                 employee = emp,
                                                 currency = currency,
+                                                canModify = permissions.canAddEmployee,
+                                                onClick = { onOpenEmployeeDetail(emp) },
                                                 onCycleAttendance = { onCycleEmployeeAttendance(emp) },
                                                 onEdit = {
                                                     editingEmployee = emp
@@ -257,6 +286,7 @@ fun ResourcesHubScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = employeesListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -264,6 +294,8 @@ fun ResourcesHubScreen(
                                     EmployeeCard(
                                         employee = emp,
                                         currency = currency,
+                                        canModify = permissions.canAddEmployee,
+                                        onClick = { onOpenEmployeeDetail(emp) },
                                         onCycleAttendance = { onCycleEmployeeAttendance(emp) },
                                         onEdit = {
                                             editingEmployee = emp
@@ -281,19 +313,22 @@ fun ResourcesHubScreen(
                                 icon = Icons.Outlined.PrecisionManufacturing,
                                 title = strings.emptyEquipmentTitle,
                                 subtitle = strings.emptyEquipmentSub,
-                                actionLabel = strings.addEquipment,
-                                onAction = {
-                                    editingEquipment = null
-                                    showEquipmentDialog = true
-                                }
+                                actionLabel = if (permissions.canAddEquipment) strings.addEquipment else null,
+                                onAction = if (permissions.canAddEquipment) {
+                                    {
+                                        editingEquipment = null
+                                        showEquipmentDialog = true
+                                    }
+                                } else null
                             )
                         } else if (twoColumns) {
                             val rows = uiState.equipment.chunked(2)
                             LazyColumn(
+                                state = equipmentListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(rows) { rowItems ->
+                                items(rows, key = { it.first().id }) { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -302,6 +337,8 @@ fun ResourcesHubScreen(
                                             EquipmentCard(
                                                 equipment = eq,
                                                 currency = currency,
+                                                canModify = permissions.canAddEquipment,
+                                                onClick = { onOpenEquipmentDetail(eq) },
                                                 onCycleStatus = { onCycleEquipmentStatus(eq) },
                                                 onEdit = {
                                                     editingEquipment = eq
@@ -317,6 +354,7 @@ fun ResourcesHubScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = equipmentListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -324,6 +362,8 @@ fun ResourcesHubScreen(
                                     EquipmentCard(
                                         equipment = eq,
                                         currency = currency,
+                                        canModify = permissions.canAddEquipment,
+                                        onClick = { onOpenEquipmentDetail(eq) },
                                         onCycleStatus = { onCycleEquipmentStatus(eq) },
                                         onEdit = {
                                             editingEquipment = eq
@@ -336,24 +376,28 @@ fun ResourcesHubScreen(
                         }
                     }
                     else -> {
+                        val canModifyMaterials = permissions.canAddEquipment || permissions.canAddProject || permissions.canAddEmployee
                         if (uiState.materials.isEmpty()) {
                             EmptyStateView(
                                 icon = Icons.Outlined.Inventory2,
                                 title = strings.emptyMaterialsTitle,
                                 subtitle = strings.emptyMaterialsSub,
-                                actionLabel = strings.addMaterial,
-                                onAction = {
-                                    editingMaterial = null
-                                    showMaterialDialog = true
-                                }
+                                actionLabel = if (canModifyMaterials) strings.addMaterial else null,
+                                onAction = if (canModifyMaterials) {
+                                    {
+                                        editingMaterial = null
+                                        showMaterialDialog = true
+                                    }
+                                } else null
                             )
                         } else if (twoColumns) {
                             val rows = uiState.materials.chunked(2)
                             LazyColumn(
+                                state = materialsListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(rows) { rowItems ->
+                                items(rows, key = { it.first().id }) { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -362,6 +406,8 @@ fun ResourcesHubScreen(
                                             MaterialCard(
                                                 material = mat,
                                                 currency = currency,
+                                                canModify = canModifyMaterials,
+                                                onClick = { onOpenMaterialDetail(mat) },
                                                 onIncrement = { onAdjustMaterialStock(mat, 1.0) },
                                                 onDecrement = { onAdjustMaterialStock(mat, -1.0) },
                                                 onEdit = {
@@ -378,6 +424,7 @@ fun ResourcesHubScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = materialsListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -385,6 +432,8 @@ fun ResourcesHubScreen(
                                     MaterialCard(
                                         material = mat,
                                         currency = currency,
+                                        canModify = canModifyMaterials,
+                                        onClick = { onOpenMaterialDetail(mat) },
                                         onIncrement = { onAdjustMaterialStock(mat, 1.0) },
                                         onDecrement = { onAdjustMaterialStock(mat, -1.0) },
                                         onEdit = {
@@ -417,6 +466,8 @@ fun ResourcesHubScreen(
     if (showEquipmentDialog) {
         EquipmentFormDialog(
             initial = editingEquipment,
+            suggestedCategories = suggestedEquipmentCategories,
+            currentLanguage = currentLanguage,
             onSave = {
                 onSaveEquipment(it)
                 showEquipmentDialog = false
@@ -477,6 +528,8 @@ fun ResourcesHubScreen(
 private fun EmployeeCard(
     employee: EmployeeEntity,
     currency: String,
+    canModify: Boolean,
+    onClick: () -> Unit,
     onCycleAttendance: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -488,7 +541,11 @@ private fun EmployeeCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("employee_card_${employee.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -544,7 +601,9 @@ private fun EmployeeCard(
                         color = AmberSecondary
                     )
                 }
-                ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                if (canModify) {
+                    ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                }
             }
         }
     }
@@ -554,6 +613,8 @@ private fun EmployeeCard(
 private fun EquipmentCard(
     equipment: EquipmentEntity,
     currency: String,
+    canModify: Boolean,
+    onClick: () -> Unit,
     onCycleStatus: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -565,7 +626,11 @@ private fun EquipmentCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("equipment_card_${equipment.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -577,10 +642,11 @@ private fun EquipmentCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    BtpUnifiedModuleIcon(
-                        icon = Icons.Outlined.PrecisionManufacturing,
-                        isAccentOrange = true,
-                        size = 40.dp
+                    EquipmentImageArtwork(
+                        imageUri = equipment.imageUri,
+                        category = equipment.category,
+                        name = equipment.name,
+                        size = 54.dp
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
@@ -618,7 +684,9 @@ private fun EquipmentCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                if (canModify) {
+                    ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                }
             }
         }
     }
@@ -628,6 +696,8 @@ private fun EquipmentCard(
 private fun MaterialCard(
     material: MaterialEntity,
     currency: String,
+    canModify: Boolean,
+    onClick: () -> Unit,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
     onEdit: () -> Unit,
@@ -643,7 +713,11 @@ private fun MaterialCard(
             color = if (material.isLowStock) StatusDanger.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("material_card_${material.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -726,7 +800,9 @@ private fun MaterialCard(
                         fontWeight = FontWeight.SemiBold,
                         color = AmberSecondary
                     )
-                    ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                    if (canModify) {
+                        ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                    }
                 }
             }
         }

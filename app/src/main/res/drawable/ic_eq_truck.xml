@@ -1,0 +1,35 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Dump Bed -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M10,30 L56,30 L56,58 L12,58 Z" />
+    <path
+        android:fillColor="#D97706"
+        android:pathData="M12,26 L58,26 L56,30 L10,30 Z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M16,35 L20,35 L20,54 L16,54 Z M28,35 L32,35 L32,54 L28,54 Z M40,35 L44,35 L44,54 L40,54 Z" />
+    <!-- Truck Cab -->
+    <path
+        android:fillColor="#1D4ED8"
+        android:pathData="M59,34 L77,34 L84,48 L84,60 L59,60 Z" />
+    <!-- Cab Windshield -->
+    <path
+        android:fillColor="#BAE6FD"
+        android:pathData="M62,38 L75,38 L80,48 L62,48 Z" />
+    <!-- Chassis -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M10,58 L86,58 L86,65 L10,65 Z" />
+    <!-- Wheels -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M24,58 A9,9 0 1,1 23.99,58 Z M42,58 A9,9 0 1,1 41.99,58 Z M73,58 A9,9 0 1,1 72.99,58 Z" />
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M24,63 A4,4 0 1,1 23.99,63 Z M42,63 A4,4 0 1,1 41.99,63 Z M73,63 A4,4 0 1,1 72.99,63 Z" />
+</vector>

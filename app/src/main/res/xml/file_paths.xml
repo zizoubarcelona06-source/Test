@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="chat_docs" path="chat_docs/" />
+    <files-path name="chat_photos" path="chat_photos/" />
+    <files-path name="equipment_photos" path="equipment_photos/" />
+    <files-path name="avatars" path="avatars/" />
+</paths>

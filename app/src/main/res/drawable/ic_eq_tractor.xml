@@ -1,0 +1,42 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Exhaust Pipe -->
+    <path
+        android:fillColor="#334155"
+        android:pathData="M60,24 L64,24 L64,40 L60,40 Z" />
+    <!-- Cab -->
+    <path
+        android:fillColor="#D97706"
+        android:pathData="M24,24 L48,24 L52,44 L24,44 Z" />
+    <path
+        android:fillColor="#BAE6FD"
+        android:pathData="M28,28 L44,28 L47,41 L28,41 Z" />
+    <!-- Hood & Body -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M22,42 L74,42 L76,58 L22,58 Z" />
+    <!-- Front Loader Bucket Arm -->
+    <path
+        android:fillColor="#475569"
+        android:pathData="M56,48 L84,60 L82,65 L54,53 Z" />
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M78,56 L88,60 L86,74 L74,70 Z" />
+    <!-- Large Rear Wheel -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M32,48 A14,14 0 1,1 31.99,48 Z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M32,56 A6,6 0 1,1 31.99,56 Z" />
+    <!-- Front Wheel -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M66,56 A10,10 0 1,1 65.99,56 Z" />
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M66,62 A4,4 0 1,1 65.99,62 Z" />
+</vector>

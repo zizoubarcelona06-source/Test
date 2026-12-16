@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Mixer Stand -->
+    <path
+        android:fillColor="#334155"
+        android:pathData="M24,62 L72,62 L72,70 L24,70 Z M30,44 L36,44 L36,64 L30,64 Z M60,44 L66,44 L66,64 L60,64 Z" />
+    <!-- Drum -->
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M28,28 C28,22 62,22 68,38 C72,48 64,60 48,60 C34,60 28,48 28,28 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M35,34 L63,40 L61,48 L33,42 Z" />
+    <!-- Wheels -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M32,64 A8,8 0 1,1 31.99,64 Z M64,64 A8,8 0 1,1 63.99,64 Z" />
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M32,69 A3,3 0 1,1 31.99,69 Z M64,69 A3,3 0 1,1 63.99,69 Z" />
+</vector>

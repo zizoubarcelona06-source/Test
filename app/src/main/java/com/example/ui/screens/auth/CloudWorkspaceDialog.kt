@@ -43,7 +43,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.cloudStringsFor
+import com.example.core.sector.IndustrySector
+import com.example.core.sector.SectorCatalog
 import com.example.data.local.entity.BtpConstants
+import com.example.data.local.entity.CustomSectorEntity
 import com.example.ui.components.BtpDropdownField
 import com.example.ui.components.BtpInputField
 import com.example.ui.components.BtpSegmentedTabs
@@ -60,7 +63,15 @@ fun CloudWorkspaceDialog(
     currentLanguage: AppLanguage,
     isLoading: Boolean,
     errorMessage: String?,
-    onCreateWorkspace: (companyName: String, currency: String, defaultInviteRole: String) -> Unit,
+    customSectors: List<CustomSectorEntity> = emptyList(),
+    onCreateWorkspace: (
+        companyName: String,
+        currency: String,
+        defaultInviteRole: String,
+        sectorCode: String,
+        customSectorTitle: String,
+        customSectorTagline: String
+    ) -> Unit,
     onJoinWorkspace: (inviteCode: String) -> Unit,
     onSkipForNow: () -> Unit
 ) {
@@ -71,7 +82,24 @@ fun CloudWorkspaceDialog(
     var companyName by remember { mutableStateOf(initialCompanyName) }
     var currency by remember { mutableStateOf(initialCurrency) }
     var defaultRole by remember { mutableStateOf("مهندس موقع") }
+    var selectedSectorCode by remember { mutableStateOf(IndustrySector.BTP.code) }
+    var showCustomSector by remember { mutableStateOf(false) }
+    var customSectorTitle by remember { mutableStateOf("") }
+    var customSectorTagline by remember { mutableStateOf("") }
     var inviteCodeInput by remember { mutableStateOf("") }
+
+    val sectorOptions = remember(customSectors) {
+        IndustrySector.entries.map { it.code } + customSectors.map { it.code }
+    }
+
+    val sectorDisplay: (String) -> String = { code ->
+        val builtIn = IndustrySector.fromCode(code)
+        if (builtIn != null) {
+            SectorCatalog.sectorName(builtIn, currentLanguage)
+        } else {
+            customSectors.firstOrNull { it.code == code }?.displayName ?: code
+        }
+    }
 
     Dialog(
         onDismissRequest = onSkipForNow,
@@ -161,6 +189,31 @@ fun CloudWorkspaceDialog(
                         onValueChange = { companyName = it },
                         label = strings.companyNameLabel
                     )
+                    BtpDropdownField(
+                        label = cs.sectorSelectLabel,
+                        selectedValue = selectedSectorCode,
+                        options = sectorOptions,
+                        optionLabel = sectorDisplay,
+                        onOptionSelected = { selectedSectorCode = it }
+                    )
+                    TextButton(
+                        onClick = { showCustomSector = !showCustomSector },
+                        modifier = Modifier.align(Alignment.Start)
+                    ) {
+                        Text(cs.customSectorBtn, fontWeight = FontWeight.Bold)
+                    }
+                    if (showCustomSector) {
+                        BtpInputField(
+                            value = customSectorTitle,
+                            onValueChange = { customSectorTitle = it },
+                            label = cs.customSectorNameLabel
+                        )
+                        BtpInputField(
+                            value = customSectorTagline,
+                            onValueChange = { customSectorTagline = it },
+                            label = cs.customSectorTaglineLabel
+                        )
+                    }
                     BtpInputField(
                         value = currency,
                         onValueChange = { currency = it },
@@ -175,7 +228,16 @@ fun CloudWorkspaceDialog(
                     )
 
                     Button(
-                        onClick = { onCreateWorkspace(companyName, currency, defaultRole) },
+                        onClick = {
+                            onCreateWorkspace(
+                                companyName,
+                                currency,
+                                defaultRole,
+                                selectedSectorCode,
+                                if (showCustomSector) customSectorTitle.trim() else "",
+                                if (showCustomSector) customSectorTagline.trim() else ""
+                            )
+                        },
                         enabled = !isLoading && companyName.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary, contentColor = Color.White),
                         shape = RoundedCornerShape(14.dp),

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
@@ -45,7 +46,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.localization.cloudStringsFor
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.NavyPrimary
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +67,7 @@ fun BtpCenterDialogShell(
     content: @Composable () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val cs = cloudStringsFor(LocalAppLanguage.current)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -91,11 +95,18 @@ fun BtpCenterDialogShell(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                IconButton(onClick = onDismiss) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = cs.backLabel,
+                                        tint = Color.White
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
                                     Text(
                                         text = title,
                                         style = MaterialTheme.typography.titleLarge,
@@ -185,8 +196,12 @@ private fun decodeSampledBitmap(context: Context, uriString: String): ImageBitma
     return try {
         val uri = Uri.parse(uriString)
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        if (uri.scheme == "file" && uri.path != null) {
+            BitmapFactory.decodeFile(uri.path, boundsOpts)
+        } else {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
         }
         val reqSize = 480
         var sampleSize = 1
@@ -194,8 +209,12 @@ private fun decodeSampledBitmap(context: Context, uriString: String): ImageBitma
             sampleSize *= 2
         }
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)?.asImageBitmap()
+        if (uri.scheme == "file" && uri.path != null) {
+            BitmapFactory.decodeFile(uri.path, decodeOpts)?.asImageBitmap()
+        } else {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)?.asImageBitmap()
+            }
         }
     } catch (_: Exception) {
         null

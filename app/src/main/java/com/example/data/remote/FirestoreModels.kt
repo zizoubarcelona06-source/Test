@@ -33,6 +33,9 @@ data class FsCompany(
     val currencySymbol: String = "د.ج",
     val inviteCode: String = "",
     val ownerId: String = "",
+    val sectorCode: String = "BTP",
+    val customSectorTitle: String = "",
+    val customSectorTagline: String = "",
     val memberUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -158,6 +161,7 @@ data class FsEquipment(
     val assignedSiteName: String = "",
     val nextMaintenanceDate: String = "",
     val hourlyCost: Double = 0.0,
+    val imageUri: String = "",
     val companyId: String = "",
     val updatedBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,

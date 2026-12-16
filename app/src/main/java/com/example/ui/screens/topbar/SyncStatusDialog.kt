@@ -17,6 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
@@ -29,21 +33,31 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.localization.cloudStringsFor
 import com.example.core.sync.SyncState
 import com.example.core.sync.SyncStatusSnapshot
 import com.example.data.local.entity.SyncOutboxEntity
+import com.example.data.remote.CloudWorkspaceState
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.NavyContainer
@@ -64,9 +78,15 @@ fun SyncStatusDialog(
     onSyncNow: () -> Unit,
     onRetryFailed: () -> Unit,
     onClearSynced: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    workspaceState: CloudWorkspaceState = CloudWorkspaceState(),
+    currentLanguage: AppLanguage = AppLanguage.AR,
+    onOpenCloudWorkspace: () -> Unit = {}
 ) {
     val tb = LocalAppStrings.current.topBar
+    val cs = remember(currentLanguage) { cloudStringsFor(currentLanguage) }
+    val clipboard = LocalClipboardManager.current
+    var copiedNotice by remember { mutableStateOf(false) }
 
     val (stateColor, stateBg, stateIcon, stateTitle) = when (snapshot.syncState) {
         SyncState.ONLINE -> Quad(StatusSuccess, StatusSuccessBg, Icons.Default.CheckCircle, tb.syncOnline)
@@ -136,6 +156,76 @@ fun SyncStatusDialog(
                 SyncMetricChip(label = tb.syncPendingLabel, value = snapshot.pendingCount, bg = StatusWarningBg, fg = AmberSecondary, modifier = Modifier.weight(1f))
                 SyncMetricChip(label = tb.syncErrorCountLabel, value = snapshot.errorCount, bg = StatusDangerBg, fg = StatusDanger, modifier = Modifier.weight(1f))
                 SyncMetricChip(label = tb.syncSyncedCountLabel, value = snapshot.syncedCount, bg = StatusSuccessBg, fg = StatusSuccess, modifier = Modifier.weight(1f))
+            }
+
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (workspaceState.isCloudLinked) Icons.Default.CloudDone else Icons.Default.Business,
+                            contentDescription = null,
+                            tint = if (workspaceState.isCloudLinked) StatusSuccess else AmberSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (workspaceState.isCloudLinked) {
+                                "${cs.cloudConnectedBadge} • ${workspaceState.companyName}"
+                            } else {
+                                cs.localOnlyBadge
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (workspaceState.isCloudLinked && workspaceState.inviteCode.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${cs.inviteCodeLabel}: ${workspaceState.inviteCode}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = NavyPrimary
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(workspaceState.inviteCode))
+                                    copiedNotice = true
+                                }
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (copiedNotice) cs.inviteCodeCopied else cs.copyInviteCodeBtn)
+                            }
+                        }
+                    } else if (workspaceState.isGoogleSignedIn) {
+                        OutlinedButton(
+                            onClick = {
+                                onDismiss()
+                                onOpenCloudWorkspace()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(cs.workspaceSetupTitle)
+                        }
+                    }
+                }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

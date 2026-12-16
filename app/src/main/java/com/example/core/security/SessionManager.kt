@@ -20,7 +20,8 @@ data class AppPreferences(
     val languageCode: String = "ar",
     val firebaseUid: String = "",
     val activeCompanyId: String = "",
-    val activeCompanyInviteCode: String = ""
+    val activeCompanyInviteCode: String = "",
+    val activeSectorCode: String = "BTP"
 )
 
 class SessionManager(private val context: Context) {
@@ -35,6 +36,7 @@ class SessionManager(private val context: Context) {
         val FIREBASE_UID = stringPreferencesKey("firebase_uid")
         val ACTIVE_COMPANY_ID = stringPreferencesKey("active_company_id")
         val ACTIVE_COMPANY_INVITE_CODE = stringPreferencesKey("active_company_invite_code")
+        val ACTIVE_SECTOR_CODE = stringPreferencesKey("active_sector_code")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.btpDataStore.data.map { prefs ->
@@ -52,7 +54,8 @@ class SessionManager(private val context: Context) {
             languageCode = prefs[Keys.LANGUAGE_CODE] ?: "ar",
             firebaseUid = prefs[Keys.FIREBASE_UID] ?: "",
             activeCompanyId = prefs[Keys.ACTIVE_COMPANY_ID] ?: "",
-            activeCompanyInviteCode = prefs[Keys.ACTIVE_COMPANY_INVITE_CODE] ?: ""
+            activeCompanyInviteCode = prefs[Keys.ACTIVE_COMPANY_INVITE_CODE] ?: "",
+            activeSectorCode = prefs[Keys.ACTIVE_SECTOR_CODE] ?: "BTP"
         )
     }
 
@@ -72,7 +75,8 @@ class SessionManager(private val context: Context) {
         companyId: String,
         inviteCode: String,
         companyName: String? = null,
-        currencySymbol: String? = null
+        currencySymbol: String? = null,
+        sectorCode: String? = null
     ) {
         context.btpDataStore.edit { prefs ->
             prefs[Keys.FIREBASE_UID] = firebaseUid
@@ -83,6 +87,33 @@ class SessionManager(private val context: Context) {
             }
             if (!currencySymbol.isNullOrBlank()) {
                 prefs[Keys.CURRENCY_SYMBOL] = currencySymbol.trim()
+            }
+            if (!sectorCode.isNullOrBlank()) {
+                prefs[Keys.ACTIVE_SECTOR_CODE] = sectorCode.trim().uppercase()
+            }
+        }
+    }
+
+    suspend fun setActiveCompanyAndSector(
+        companyId: String,
+        companyName: String,
+        currencySymbol: String,
+        sectorCode: String,
+        inviteCode: String? = null
+    ) {
+        context.btpDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_COMPANY_ID] = companyId
+            if (companyName.isNotBlank()) prefs[Keys.COMPANY_NAME] = companyName.trim()
+            if (currencySymbol.isNotBlank()) prefs[Keys.CURRENCY_SYMBOL] = currencySymbol.trim()
+            if (sectorCode.isNotBlank()) prefs[Keys.ACTIVE_SECTOR_CODE] = sectorCode.trim().uppercase()
+            if (inviteCode != null) prefs[Keys.ACTIVE_COMPANY_INVITE_CODE] = inviteCode
+        }
+    }
+
+    suspend fun setActiveSector(sectorCode: String) {
+        context.btpDataStore.edit { prefs ->
+            if (sectorCode.isNotBlank()) {
+                prefs[Keys.ACTIVE_SECTOR_CODE] = sectorCode.trim().uppercase()
             }
         }
     }

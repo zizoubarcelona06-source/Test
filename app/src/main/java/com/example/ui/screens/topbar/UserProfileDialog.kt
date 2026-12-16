@@ -43,17 +43,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.util.EquipmentPhotoHelper
 import com.example.data.local.entity.UserAccountEntity
+import kotlinx.coroutines.launch
 import com.example.data.local.entity.UserSessionDeviceEntity
 import com.example.ui.components.BtpInputField
 import com.example.ui.theme.AmberContainer
@@ -79,6 +83,8 @@ fun UserProfileDialog(
     onLogout: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
     val tb = strings.topBar
 
@@ -96,9 +102,17 @@ fun UserProfileDialog(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            avatarUri = uri.toString()
-            onUpdateProfile(fullName, branchName, uri.toString())
-            profileSavedMsg = true
+            coroutineScope.launch {
+                val persisted = EquipmentPhotoHelper.savePhotoFromUri(
+                    context = context,
+                    uri = uri,
+                    dirName = "avatars",
+                    prefix = "av_"
+                ) ?: uri.toString()
+                avatarUri = persisted
+                onUpdateProfile(fullName, branchName, persisted)
+                profileSavedMsg = true
+            }
         }
     }
 

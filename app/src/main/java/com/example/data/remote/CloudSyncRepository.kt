@@ -9,6 +9,8 @@ import com.example.data.local.entity.ChatChannelEntity
 import com.example.data.local.entity.ChatMessageEntity
 import com.example.data.local.entity.ClientEntity
 import com.example.data.local.entity.CloudSyncMapEntity
+import com.example.data.local.entity.CompanyWorkspaceEntity
+import com.example.data.local.entity.CustomSectorEntity
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.EquipmentEntity
 import com.example.data.local.entity.EquipmentFaultEntity
@@ -51,11 +53,15 @@ data class CloudWorkspaceState(
     val companyId: String = "",
     val companyName: String = "",
     val inviteCode: String = "",
+    val sectorCode: String = "BTP",
     val defaultInviteRole: String = "مهندس موقع",
     val isOwner: Boolean = false,
     val needsWorkspaceSetup: Boolean = false,
     val isSyncingNow: Boolean = false
-)
+) {
+    val isCloudLinked: Boolean
+        get() = isGoogleSignedIn && companyId.isNotBlank() && !needsWorkspaceSetup
+}
 
 class CloudSyncRepository(
     private val firestore: FirebaseFirestore,
@@ -68,6 +74,8 @@ class CloudSyncRepository(
         private const val INVITE_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
         private val secureRandom = SecureRandom()
     }
+
+    var onActiveCompanyResolved: ((String) -> Unit)? = null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val listenerLock = Any()
@@ -158,6 +166,7 @@ class CloudSyncRepository(
             var companyName = prefs.companyName
             var currencySymbol = prefs.currencySymbol
             var inviteCode = ""
+            var resolvedSectorCode = prefs.activeSectorCode.ifBlank { "BTP" }
             var isOwner = false
 
             if (resolvedCompanyId.isNotBlank()) {
@@ -177,8 +186,30 @@ class CloudSyncRepository(
                         companyName = companyObj.name
                         currencySymbol = companyObj.currencySymbol
                         inviteCode = companyObj.inviteCode
+                        resolvedSectorCode = companyObj.sectorCode.ifBlank { "BTP" }
                         isOwner = companyObj.ownerId == uid
                         activeRole = memberObj.role
+                        if (companyObj.customSectorTitle.isNotBlank()) {
+                            db.customSectorDao().upsert(
+                                CustomSectorEntity(
+                                    code = resolvedSectorCode,
+                                    displayName = companyObj.customSectorTitle,
+                                    tagline = companyObj.customSectorTagline
+                                )
+                            )
+                        }
+                        db.companyWorkspaceDao().upsert(
+                            CompanyWorkspaceEntity(
+                                id = resolvedCompanyId,
+                                name = companyName,
+                                sectorCode = resolvedSectorCode,
+                                customSectorTitle = companyObj.customSectorTitle,
+                                customSectorTagline = companyObj.customSectorTagline,
+                                currencySymbol = currencySymbol,
+                                inviteCode = inviteCode,
+                                isCloudLinked = true
+                            )
+                        )
                     } else {
                         resolvedCompanyId = ""
                     }
@@ -230,7 +261,8 @@ class CloudSyncRepository(
                 companyId = resolvedCompanyId,
                 inviteCode = inviteCode,
                 companyName = companyName,
-                currencySymbol = currencySymbol
+                currencySymbol = currencySymbol,
+                sectorCode = resolvedSectorCode
             )
 
             _workspaceState.value = CloudWorkspaceState(
@@ -240,11 +272,13 @@ class CloudSyncRepository(
                 companyId = resolvedCompanyId,
                 companyName = companyName,
                 inviteCode = inviteCode,
+                sectorCode = resolvedSectorCode,
                 isOwner = isOwner,
                 needsWorkspaceSetup = resolvedCompanyId.isBlank()
             )
 
             if (resolvedCompanyId.isNotBlank()) {
+                onActiveCompanyResolved?.invoke(resolvedCompanyId)
                 startCompanyListeners(resolvedCompanyId, activeRole, uid)
                 pushPendingOutboxToCloud()
             }
@@ -262,13 +296,20 @@ class CloudSyncRepository(
         companyName: String,
         currencySymbol: String,
         defaultInviteRole: String = "مهندس موقع",
+        sectorCode: String = "BTP",
+        customSectorTitle: String = "",
+        customSectorTagline: String = "",
+        sourceCompanyId: String = com.example.data.local.entity.DEFAULT_COMPANY_ID,
         currentUser: UserAccountEntity
     ): Result<String> {
         val firebaseUser = auth.currentUser
-            ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+            ?: return Result.failure(IllegalStateException("ERR_GOOGLE_SIGN_IN"))
         val uid = firebaseUser.uid
         val cleanName = companyName.trim().ifBlank { "شركة البنيان للأشغال العمومية" }
         val cleanCurrency = currencySymbol.trim().ifBlank { "د.ج" }
+        val cleanSector = sectorCode.trim().ifBlank { "BTP" }
+        val cleanCustomTitle = customSectorTitle.trim()
+        val cleanCustomTag = customSectorTagline.trim()
         val companyId = "comp_${newDocId().take(16)}"
         val inviteCode = generateInviteCode()
         val path = "companies/$companyId"
@@ -282,6 +323,9 @@ class CloudSyncRepository(
                         "currencySymbol" to cleanCurrency,
                         "inviteCode" to inviteCode,
                         "ownerId" to uid,
+                        "sectorCode" to cleanSector,
+                        "customSectorTitle" to cleanCustomTitle,
+                        "customSectorTagline" to cleanCustomTag,
                         "memberUids" to listOf(uid)
                     )
                 )
@@ -320,7 +364,7 @@ class CloudSyncRepository(
                 )
             ).await()
 
-            // 4. Update private /users/{uid} & local Room role
+            // 4. Update private /users/{uid} & local Room role + workspace
             firestore.collection("users").document(uid).update(
                 FirestoreMappers.withUpdateTimestamps(
                     mapOf(
@@ -330,6 +374,27 @@ class CloudSyncRepository(
                 )
             ).await()
 
+            if (cleanCustomTitle.isNotBlank()) {
+                db.customSectorDao().upsert(
+                    CustomSectorEntity(
+                        code = cleanSector,
+                        displayName = cleanCustomTitle,
+                        tagline = cleanCustomTag
+                    )
+                )
+            }
+            db.companyWorkspaceDao().upsert(
+                CompanyWorkspaceEntity(
+                    id = companyId,
+                    name = cleanName,
+                    sectorCode = cleanSector,
+                    customSectorTitle = cleanCustomTitle,
+                    customSectorTagline = cleanCustomTag,
+                    currencySymbol = cleanCurrency,
+                    inviteCode = inviteCode,
+                    isCloudLinked = true
+                )
+            )
             val updatedLocal = currentUser.copy(role = "مدير عام")
             db.userAccountDao().update(updatedLocal)
 
@@ -338,7 +403,8 @@ class CloudSyncRepository(
                 companyId = companyId,
                 inviteCode = inviteCode,
                 companyName = cleanName,
-                currencySymbol = cleanCurrency
+                currencySymbol = cleanCurrency,
+                sectorCode = cleanSector
             )
 
             _workspaceState.value = CloudWorkspaceState(
@@ -348,13 +414,21 @@ class CloudSyncRepository(
                 companyId = companyId,
                 companyName = cleanName,
                 inviteCode = inviteCode,
+                sectorCode = cleanSector,
                 defaultInviteRole = defaultInviteRole,
                 isOwner = true,
                 needsWorkspaceSetup = false
             )
 
-            // Seed initial local data up to Firestore so joining employees see projects, workers, etc.
-            uploadLocalDatabaseSnapshotToCloud(companyId, uid)
+            com.example.data.local.DatabaseSeeder.seedStarterDataForSectorCompany(
+                db = db,
+                companyId = companyId,
+                sectorCode = cleanSector,
+                companyName = cleanName
+            )
+            onActiveCompanyResolved?.invoke(companyId)
+            val uploadSource = if (db.projectDao().countByCompany(companyId) > 0) companyId else sourceCompanyId
+            uploadLocalDatabaseSnapshotToCloud(companyId, uid, uploadSource)
             startCompanyListeners(companyId, "مدير عام", uid)
 
             Result.success(inviteCode)
@@ -371,7 +445,7 @@ class CloudSyncRepository(
         currentUser: UserAccountEntity
     ): Result<String> {
         val firebaseUser = auth.currentUser
-            ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+            ?: return Result.failure(IllegalStateException("ERR_GOOGLE_SIGN_IN"))
         val uid = firebaseUser.uid
         val code = rawCode.trim().uppercase()
         if (!code.matches(Regex("^[A-Za-z0-9_-]{4,24}$"))) {
@@ -431,6 +505,29 @@ class CloudSyncRepository(
             )
             val resolvedCompanyName = companyObj?.name ?: invite.companyName
             val resolvedCurrency = companyObj?.currencySymbol ?: "د.ج"
+            val resolvedSectorCode = companyObj?.sectorCode?.ifBlank { "BTP" } ?: "BTP"
+
+            if (companyObj != null && companyObj.customSectorTitle.isNotBlank()) {
+                db.customSectorDao().upsert(
+                    CustomSectorEntity(
+                        code = resolvedSectorCode,
+                        displayName = companyObj.customSectorTitle,
+                        tagline = companyObj.customSectorTagline
+                    )
+                )
+            }
+            db.companyWorkspaceDao().upsert(
+                CompanyWorkspaceEntity(
+                    id = companyId,
+                    name = resolvedCompanyName,
+                    sectorCode = resolvedSectorCode,
+                    customSectorTitle = companyObj?.customSectorTitle.orEmpty(),
+                    customSectorTagline = companyObj?.customSectorTagline.orEmpty(),
+                    currencySymbol = resolvedCurrency,
+                    inviteCode = code,
+                    isCloudLinked = true
+                )
+            )
 
             // 3. Update /users/{uid} and local Room user role
             firestore.collection("users").document(uid).update(
@@ -448,11 +545,12 @@ class CloudSyncRepository(
                 companyId = companyId,
                 inviteCode = code,
                 companyName = resolvedCompanyName,
-                currencySymbol = resolvedCurrency
+                currencySymbol = resolvedCurrency,
+                sectorCode = resolvedSectorCode
             )
 
-            // Replace demo local data mappings cleanly before pulling remote company data
-            clearLocalCompanyTablesBeforeJoin(companyId)
+            clearCompanyScopedCacheBeforePull(companyId)
+            onActiveCompanyResolved?.invoke(companyId)
 
             _workspaceState.value = CloudWorkspaceState(
                 isGoogleSignedIn = true,
@@ -461,6 +559,7 @@ class CloudSyncRepository(
                 companyId = companyId,
                 companyName = resolvedCompanyName,
                 inviteCode = code,
+                sectorCode = resolvedSectorCode,
                 defaultInviteRole = assignedRole,
                 isOwner = companyObj?.ownerId == uid,
                 needsWorkspaceSetup = false
@@ -476,18 +575,18 @@ class CloudSyncRepository(
         }
     }
 
-    private suspend fun clearLocalCompanyTablesBeforeJoin(newCompanyId: String) {
-        db.cloudSyncMapDao().clearOtherCompanies(newCompanyId)
-        db.clientDao().deleteAll()
-        db.supplierDao().deleteAll()
-        db.projectDao().deleteAll()
-        db.siteDao().deleteAll()
-        db.employeeDao().deleteAll()
-        db.equipmentDao().deleteAll()
-        db.materialDao().deleteAll()
-        db.expenseDao().deleteAll()
-        db.invoiceDao().deleteAll()
-        db.scheduleTaskDao().deleteAll()
+    private suspend fun clearCompanyScopedCacheBeforePull(targetCompanyId: String) {
+        db.cloudSyncMapDao().clearOtherCompanies(targetCompanyId)
+        db.clientDao().deleteByCompany(targetCompanyId)
+        db.supplierDao().deleteByCompany(targetCompanyId)
+        db.projectDao().deleteByCompany(targetCompanyId)
+        db.siteDao().deleteByCompany(targetCompanyId)
+        db.employeeDao().deleteByCompany(targetCompanyId)
+        db.equipmentDao().deleteByCompany(targetCompanyId)
+        db.materialDao().deleteByCompany(targetCompanyId)
+        db.expenseDao().deleteByCompany(targetCompanyId)
+        db.invoiceDao().deleteByCompany(targetCompanyId)
+        db.scheduleTaskDao().deleteByCompany(targetCompanyId)
     }
 
     suspend fun updateMemberRole(memberUid: String, newRole: String): Result<Unit> {
@@ -599,20 +698,21 @@ class CloudSyncRepository(
         }
     }
 
-    suspend fun pushPendingOutboxToCloud(): Result<Unit> {
-        val firebaseUser = auth.currentUser ?: return Result.success(Unit)
+    suspend fun pushPendingOutboxToCloud(): Result<Boolean> {
+        val firebaseUser = auth.currentUser ?: return Result.success(false)
+        if (!_workspaceState.value.isCloudLinked) return Result.success(false)
         val prefs = sessionManager.preferencesFlow.first()
         val companyId = _workspaceState.value.companyId.ifBlank { prefs.activeCompanyId }
-        if (companyId.isBlank()) return Result.success(Unit)
+        if (companyId.isBlank()) return Result.success(false)
 
         val pending = db.syncOutboxDao().getPendingOrError()
-        if (pending.isEmpty()) return Result.success(Unit)
+        if (pending.isEmpty()) return Result.success(true)
 
         return try {
             for (item in pending) {
                 pushSingleOutboxItem(item, companyId, firebaseUser.uid)
             }
-            Result.success(Unit)
+            Result.success(true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -724,20 +824,28 @@ class CloudSyncRepository(
         return generated
     }
 
-    private suspend fun uploadLocalDatabaseSnapshotToCloud(companyId: String, uid: String) {
+    private suspend fun uploadLocalDatabaseSnapshotToCloud(
+        companyId: String,
+        uid: String,
+        sourceCompanyId: String = companyId
+    ) {
         val batchItems = mutableListOf<Pair<String, Long>>()
-        db.projectDao().getAll().forEach { batchItems += "PROJECT" to it.id }
-        db.siteDao().getAll().forEach { batchItems += "SITE" to it.id }
-        db.scheduleTaskDao().getAll().forEach { batchItems += "TASK" to it.id }
-        db.employeeDao().getAll().forEach { batchItems += "EMPLOYEE" to it.id }
-        db.equipmentDao().getAll().forEach { batchItems += "EQUIPMENT" to it.id }
-        db.materialDao().getAll().forEach { batchItems += "MATERIAL" to it.id }
-        db.clientDao().getAll().forEach { batchItems += "CLIENT" to it.id }
-        db.supplierDao().getAll().forEach { batchItems += "SUPPLIER" to it.id }
-        db.expenseDao().getAll().forEach { batchItems += "EXPENSE" to it.id }
-        db.invoiceDao().getAll().forEach { batchItems += "INVOICE" to it.id }
-        db.chatChannelDao().getAll().forEach { batchItems += "CHAT_CHANNEL" to it.id }
-        db.chatMessageDao().getAll().forEach { batchItems += "CHAT_MESSAGE" to it.id }
+        db.projectDao().getAllByCompany(sourceCompanyId).forEach { batchItems += "PROJECT" to it.id }
+        db.siteDao().getAllByCompany(sourceCompanyId).forEach { batchItems += "SITE" to it.id }
+        db.scheduleTaskDao().getAllByCompany(sourceCompanyId).forEach { batchItems += "TASK" to it.id }
+        db.employeeDao().getAllByCompany(sourceCompanyId).forEach { batchItems += "EMPLOYEE" to it.id }
+        db.equipmentDao().getAllByCompany(sourceCompanyId).forEach { batchItems += "EQUIPMENT" to it.id }
+        db.materialDao().getAllByCompany(sourceCompanyId).forEach { batchItems += "MATERIAL" to it.id }
+        db.clientDao().getAllByCompany(sourceCompanyId).forEach { batchItems += "CLIENT" to it.id }
+        db.supplierDao().getAllByCompany(sourceCompanyId).forEach { batchItems += "SUPPLIER" to it.id }
+        db.expenseDao().getAllByCompany(sourceCompanyId).forEach { batchItems += "EXPENSE" to it.id }
+        db.invoiceDao().getAllByCompany(sourceCompanyId).forEach { batchItems += "INVOICE" to it.id }
+        db.chatChannelDao().getAllByCompany(sourceCompanyId).forEach { ch ->
+            batchItems += "CHAT_CHANNEL" to ch.id
+            db.chatMessageDao().getAll().filter { it.channelId == ch.id }.forEach { msg ->
+                batchItems += "CHAT_MESSAGE" to msg.id
+            }
+        }
 
         for ((type, id) in batchItems) {
             try {
@@ -772,12 +880,26 @@ class CloudSyncRepository(
             }
             val company = snap?.toObject(FsCompany::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: return@addSnapshotListener
             scope.launch {
+                val resolvedSector = company.sectorCode.ifBlank { "BTP" }
                 sessionManager.setCloudSession(
                     firebaseUid = uid,
                     companyId = companyId,
                     inviteCode = company.inviteCode,
                     companyName = company.name,
-                    currencySymbol = company.currencySymbol
+                    currencySymbol = company.currencySymbol,
+                    sectorCode = resolvedSector
+                )
+                db.companyWorkspaceDao().upsert(
+                    CompanyWorkspaceEntity(
+                        id = companyId,
+                        name = company.name,
+                        sectorCode = resolvedSector,
+                        customSectorTitle = company.customSectorTitle,
+                        customSectorTagline = company.customSectorTagline,
+                        currencySymbol = company.currencySymbol,
+                        inviteCode = company.inviteCode,
+                        isCloudLinked = true
+                    )
                 )
                 _workspaceState.value = _workspaceState.value.copy(
                     isGoogleSignedIn = true,
@@ -785,6 +907,7 @@ class CloudSyncRepository(
                     companyId = companyId,
                     companyName = company.name,
                     inviteCode = company.inviteCode,
+                    sectorCode = resolvedSector,
                     isOwner = company.ownerId == uid,
                     needsWorkspaceSetup = false
                 )
@@ -832,7 +955,8 @@ class CloudSyncRepository(
                         assignedSiteName = fs.assignedSiteName,
                         attendanceStatus = fs.attendanceStatus,
                         hireDate = fs.hireDate,
-                        isActive = fs.active
+                        isActive = fs.active,
+                        companyId = companyId
                     )
                     if (existing != null) {
                         db.employeeDao().update(entity)
@@ -866,7 +990,8 @@ class CloudSyncRepository(
                         endDate = fs.endDate,
                         progressPercent = fs.progressPercent,
                         status = fs.status,
-                        description = fs.description
+                        description = fs.description,
+                        companyId = companyId
                     )
                     if (existing != null) db.projectDao().update(entity) else {
                         val localId = db.projectDao().insert(entity)
@@ -896,7 +1021,8 @@ class CloudSyncRepository(
                         workerCount = fs.workerCount,
                         safetyStatus = fs.safetyStatus,
                         status = fs.status,
-                        dailyNote = fs.dailyNote
+                        dailyNote = fs.dailyNote,
+                        companyId = companyId
                     )
                     if (existing != null) db.siteDao().update(entity) else {
                         val localId = db.siteDao().insert(entity)
@@ -927,7 +1053,8 @@ class CloudSyncRepository(
                         priority = fs.priority,
                         isCompleted = fs.completed,
                         progress = fs.progress,
-                        assignedToUserId = null
+                        assignedToUserId = null,
+                        companyId = companyId
                     )
                     if (existing != null) db.scheduleTaskDao().update(entity) else {
                         val localId = db.scheduleTaskDao().insert(entity)
@@ -955,7 +1082,9 @@ class CloudSyncRepository(
                         status = fs.status,
                         assignedSiteName = fs.assignedSiteName,
                         nextMaintenanceDate = fs.nextMaintenanceDate,
-                        hourlyCost = fs.hourlyCost
+                        hourlyCost = fs.hourlyCost,
+                        imageUri = fs.imageUri,
+                        companyId = companyId
                     )
                     if (existing != null) db.equipmentDao().update(entity) else {
                         val localId = db.equipmentDao().insert(entity)
@@ -984,7 +1113,8 @@ class CloudSyncRepository(
                         minThreshold = fs.minThreshold,
                         unitPrice = fs.unitPrice,
                         supplierName = fs.supplierName,
-                        warehouseLocation = fs.warehouseLocation
+                        warehouseLocation = fs.warehouseLocation,
+                        companyId = companyId
                     )
                     if (existing != null) db.materialDao().update(entity) else {
                         val localId = db.materialDao().insert(entity)
@@ -1012,7 +1142,8 @@ class CloudSyncRepository(
                         participantIdsCsv = fs.participantUidsCsv,
                         lastMessagePreview = fs.lastMessagePreview,
                         lastMessageAt = fs.lastMessageAtMs,
-                        unreadCount = fs.unreadCount
+                        unreadCount = fs.unreadCount,
+                        companyId = companyId
                     )
                     if (existing != null) db.chatChannelDao().update(entity) else {
                         val localId = db.chatChannelDao().insert(entity)
@@ -1045,7 +1176,8 @@ class CloudSyncRepository(
                                     participantIdsCsv = fsCh.participantUidsCsv,
                                     lastMessagePreview = fsCh.lastMessagePreview,
                                     lastMessageAt = fsCh.lastMessageAtMs,
-                                    unreadCount = fsCh.unreadCount
+                                    unreadCount = fsCh.unreadCount,
+                                    companyId = companyId
                                 )
                             )
                             db.cloudSyncMapDao().upsert(CloudSyncMapEntity("CHAT_CHANNEL", chId, fs.channelCloudId, companyId, true))
@@ -1075,9 +1207,68 @@ class CloudSyncRepository(
             }
         }
 
+        val regClients = companyRef.collection("clients").addSnapshotListener { snap, err ->
+            if (err != null) {
+                FirestoreErrorHandler.handleFirestoreError(err, OperationType.LIST, "companies/$companyId/clients", auth)
+                return@addSnapshotListener
+            }
+            val docs = snap?.documents ?: return@addSnapshotListener
+            scope.launch {
+                docs.forEach { d ->
+                    val fs = d.toObject(FsClient::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: return@forEach
+                    val existing = db.cloudSyncMapDao().getByCloud(companyId, "CLIENT", d.id)
+                    val entity = ClientEntity(
+                        id = existing?.localId ?: 0L,
+                        name = fs.name,
+                        companyName = fs.companyName,
+                        phone = fs.phone,
+                        email = fs.email,
+                        address = fs.address,
+                        taxId = fs.taxId,
+                        notes = fs.notes,
+                        companyId = companyId
+                    )
+                    if (existing != null) db.clientDao().update(entity) else {
+                        val localId = db.clientDao().insert(entity)
+                        db.cloudSyncMapDao().upsert(CloudSyncMapEntity("CLIENT", localId, d.id, companyId, true))
+                    }
+                }
+            }
+        }
+
+        val regSuppliers = companyRef.collection("suppliers").addSnapshotListener { snap, err ->
+            if (err != null) {
+                FirestoreErrorHandler.handleFirestoreError(err, OperationType.LIST, "companies/$companyId/suppliers", auth)
+                return@addSnapshotListener
+            }
+            val docs = snap?.documents ?: return@addSnapshotListener
+            scope.launch {
+                docs.forEach { d ->
+                    val fs = d.toObject(FsSupplier::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: return@forEach
+                    val existing = db.cloudSyncMapDao().getByCloud(companyId, "SUPPLIER", d.id)
+                    val entity = SupplierEntity(
+                        id = existing?.localId ?: 0L,
+                        name = fs.name,
+                        category = fs.category,
+                        phone = fs.phone,
+                        email = fs.email,
+                        address = fs.address,
+                        balanceOwed = fs.balanceOwed,
+                        notes = fs.notes,
+                        companyId = companyId
+                    )
+                    if (existing != null) db.supplierDao().update(entity) else {
+                        val localId = db.supplierDao().insert(entity)
+                        db.cloudSyncMapDao().upsert(CloudSyncMapEntity("SUPPLIER", localId, d.id, companyId, true))
+                    }
+                }
+            }
+        }
+
         val newRegs = mutableListOf(
             regCompany, regMembers, regEmployees, regProjects, regSites,
-            regTasks, regEquipment, regMaterials, regChannels, regMessages
+            regTasks, regEquipment, regMaterials, regChannels, regMessages,
+            regClients, regSuppliers
         )
 
         // Finance-restricted listeners only attached for permitted roles (matches firestore.rules)
@@ -1100,7 +1291,8 @@ class CloudSyncRepository(
                             date = fs.date,
                             projectName = fs.projectName,
                             paymentMethod = fs.paymentMethod,
-                            notes = fs.notes
+                            notes = fs.notes,
+                            companyId = companyId
                         )
                         if (existing != null) db.expenseDao().update(entity) else {
                             val localId = db.expenseDao().insert(entity)
@@ -1129,7 +1321,8 @@ class CloudSyncRepository(
                             paidAmount = fs.paidAmount,
                             issueDate = fs.issueDate,
                             dueDate = fs.dueDate,
-                            status = fs.status
+                            status = fs.status,
+                            companyId = companyId
                         )
                         if (existing != null) db.invoiceDao().update(entity) else {
                             val localId = db.invoiceDao().insert(entity)
@@ -1211,6 +1404,7 @@ class CloudSyncRepository(
         "assignedSiteName" to e.assignedSiteName,
         "nextMaintenanceDate" to e.nextMaintenanceDate,
         "hourlyCost" to e.hourlyCost,
+        "imageUri" to e.imageUri,
         "companyId" to companyId,
         "updatedBy" to uid
     )

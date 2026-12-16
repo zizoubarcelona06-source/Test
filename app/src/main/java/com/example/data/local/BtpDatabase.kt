@@ -10,6 +10,8 @@ import com.example.data.local.dao.ChatChannelDao
 import com.example.data.local.dao.CloudSyncMapDao
 import com.example.data.local.dao.ChatMessageDao
 import com.example.data.local.dao.ClientDao
+import com.example.data.local.dao.CompanyWorkspaceDao
+import com.example.data.local.dao.CustomSectorDao
 import com.example.data.local.dao.EmployeeDao
 import com.example.data.local.dao.EquipmentDao
 import com.example.data.local.dao.EquipmentFaultDao
@@ -29,6 +31,9 @@ import com.example.data.local.entity.ChatChannelEntity
 import com.example.data.local.entity.ChatMessageEntity
 import com.example.data.local.entity.CloudSyncMapEntity
 import com.example.data.local.entity.ClientEntity
+import com.example.data.local.entity.CompanyWorkspaceEntity
+import com.example.data.local.entity.CustomSectorEntity
+import com.example.data.local.entity.DEFAULT_COMPANY_ID
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.EquipmentEntity
 import com.example.data.local.entity.EquipmentFaultEntity
@@ -47,6 +52,8 @@ import com.example.data.local.entity.UserSessionDeviceEntity
 
 @Database(
     entities = [
+        CompanyWorkspaceEntity::class,
+        CustomSectorEntity::class,
         UserAccountEntity::class,
         ClientEntity::class,
         SupplierEntity::class,
@@ -67,10 +74,12 @@ import com.example.data.local.entity.UserSessionDeviceEntity
         SyncOutboxEntity::class,
         CloudSyncMapEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class BtpDatabase : RoomDatabase() {
+    abstract fun companyWorkspaceDao(): CompanyWorkspaceDao
+    abstract fun customSectorDao(): CustomSectorDao
     abstract fun userAccountDao(): UserAccountDao
     abstract fun clientDao(): ClientDao
     abstract fun supplierDao(): SupplierDao
@@ -227,6 +236,52 @@ abstract class BtpDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS company_workspaces (
+                        id TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        sectorCode TEXT NOT NULL,
+                        customSectorTitle TEXT NOT NULL,
+                        customSectorTagline TEXT NOT NULL,
+                        currencySymbol TEXT NOT NULL,
+                        inviteCode TEXT NOT NULL,
+                        isCloudLinked INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS custom_sectors (
+                        code TEXT NOT NULL,
+                        displayName TEXT NOT NULL,
+                        tagline TEXT NOT NULL,
+                        baseTemplateCode TEXT NOT NULL,
+                        primaryColorHex TEXT NOT NULL,
+                        accentColorHex TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        PRIMARY KEY(code)
+                    )
+                    """.trimIndent()
+                )
+                val companyTables = listOf(
+                    "clients", "suppliers", "projects", "sites", "employees",
+                    "equipment", "materials", "expenses", "invoices",
+                    "schedule_tasks", "chat_channels", "notifications", "equipment_faults"
+                )
+                companyTables.forEach { table ->
+                    db.execSQL(
+                        "ALTER TABLE $table ADD COLUMN companyId TEXT NOT NULL DEFAULT '$DEFAULT_COMPANY_ID'"
+                    )
+                }
+                db.execSQL("ALTER TABLE equipment ADD COLUMN imageUri TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): BtpDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -234,7 +289,7 @@ abstract class BtpDatabase : RoomDatabase() {
                     BtpDatabase::class.java,
                     "btp_manager_offline.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                 INSTANCE = instance
                 instance

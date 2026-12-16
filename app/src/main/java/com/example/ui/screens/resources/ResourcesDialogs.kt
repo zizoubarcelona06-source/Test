@@ -1,24 +1,50 @@
 package com.example.ui.screens.resources
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.core.localization.AppLanguage
 import com.example.core.localization.LocalAppStrings
+import com.example.core.localization.cloudStringsFor
+import com.example.core.util.EquipmentImageArtwork
+import com.example.core.util.EquipmentPhotoHelper
 import com.example.core.util.Formatters
 import com.example.data.local.entity.BtpConstants
 import com.example.data.local.entity.EmployeeEntity
@@ -26,6 +52,7 @@ import com.example.data.local.entity.EquipmentEntity
 import com.example.data.local.entity.MaterialEntity
 import com.example.ui.components.BtpDropdownField
 import com.example.ui.components.BtpInputField
+import kotlinx.coroutines.launch
 
 @Composable
 fun EmployeeFormDialog(
@@ -110,16 +137,51 @@ fun EmployeeFormDialog(
 fun EquipmentFormDialog(
     initial: EquipmentEntity?,
     onSave: (EquipmentEntity) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    suggestedCategories: List<String> = emptyList(),
+    currentLanguage: AppLanguage = AppLanguage.AR
 ) {
     val strings = LocalAppStrings.current
+    val cs = remember(currentLanguage) { cloudStringsFor(currentLanguage) }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val categoryOptions = remember(suggestedCategories) {
+        (suggestedCategories + BtpConstants.equipmentCategories).distinct()
+    }
+
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var code by remember { mutableStateOf(initial?.code ?: "EQ-${(100..999).random()}") }
-    var category by remember { mutableStateOf(initial?.category ?: BtpConstants.equipmentCategories.first()) }
+    var category by remember { mutableStateOf(initial?.category ?: categoryOptions.first()) }
     var status by remember { mutableStateOf(initial?.status ?: BtpConstants.equipmentStatuses.first()) }
     var siteName by remember { mutableStateOf(initial?.assignedSiteName ?: "-") }
     var nextMaint by remember { mutableStateOf(initial?.nextMaintenanceDate ?: "2026-12-30") }
     var hourlyCost by remember { mutableStateOf(initial?.hourlyCost?.toLong()?.toString() ?: "3000") }
+    var imageUri by remember { mutableStateOf(initial?.imageUri ?: "") }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                EquipmentPhotoHelper.savePhotoFromUri(context, uri)?.let { saved ->
+                    imageUri = saved
+                }
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            coroutineScope.launch {
+                EquipmentPhotoHelper.savePhotoFromBitmap(context, bitmap)?.let { saved ->
+                    imageUri = saved
+                }
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -136,12 +198,87 @@ fun EquipmentFormDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            EquipmentImageArtwork(
+                                imageUri = imageUri,
+                                category = category,
+                                name = name,
+                                size = 72.dp
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = cs.equipmentPhotoTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (imageUri.isNotBlank()) cs.customPhotoActiveHint else cs.autoIllustrationHint,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("equipment_upload_photo_btn")
+                            ) {
+                                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(cs.uploadPhotoBtn, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { cameraLauncher.launch(null) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("equipment_take_photo_btn")
+                            ) {
+                                Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(cs.takePhotoBtn, maxLines = 1)
+                            }
+                        }
+                        if (imageUri.isNotBlank()) {
+                            TextButton(
+                                onClick = { imageUri = "" },
+                                modifier = Modifier.align(Alignment.End)
+                            ) {
+                                Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(cs.resetDefaultPhotoBtn)
+                            }
+                        }
+                    }
+                }
+
                 BtpInputField(value = name, onValueChange = { name = it }, label = strings.equipmentNameLabel)
                 BtpInputField(value = code, onValueChange = { code = it }, label = strings.serialCodeLabel)
                 BtpDropdownField(
                     label = strings.categoryLabel,
                     selectedValue = category,
-                    options = BtpConstants.equipmentCategories,
+                    options = categoryOptions,
                     onOptionSelected = { category = it }
                 )
                 BtpDropdownField(
@@ -162,13 +299,15 @@ fun EquipmentFormDialog(
                         onSave(
                             EquipmentEntity(
                                 id = initial?.id ?: 0L,
+                                companyId = initial?.companyId ?: com.example.data.local.entity.DEFAULT_COMPANY_ID,
                                 name = name.trim(),
                                 code = code.ifBlank { "EQ-01" },
                                 category = category,
                                 status = status,
                                 assignedSiteName = siteName.ifBlank { "-" },
                                 nextMaintenanceDate = nextMaint,
-                                hourlyCost = hourlyCost.toDoubleOrNull() ?: 0.0
+                                hourlyCost = hourlyCost.toDoubleOrNull() ?: 0.0,
+                                imageUri = imageUri
                             )
                         )
                     }

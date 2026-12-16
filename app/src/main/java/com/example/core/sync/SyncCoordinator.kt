@@ -35,13 +35,14 @@ data class SyncStatusSnapshot(
 class SyncCoordinator(
     context: Context,
     private val db: BtpDatabase,
-    private var cloudPushHandler: suspend () -> Result<Unit> = { Result.success(Unit) }
+    private var canSyncToCloud: () -> Boolean = { true },
+    private var cloudPushHandler: suspend () -> Result<Boolean> = { Result.success(true) }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val connectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
-    fun setCloudPushHandler(handler: suspend () -> Result<Unit>) {
+    fun setCloudPushHandler(handler: suspend () -> Result<Boolean>) {
         cloudPushHandler = handler
     }
 
@@ -120,7 +121,7 @@ class SyncCoordinator(
                 )
             }.collect { snap ->
                 _snapshot.value = snap
-                if (snap.isNetworkAvailable && snap.pendingCount > 0 && !_isSyncing.value) {
+                if (snap.isNetworkAvailable && snap.pendingCount > 0 && !_isSyncing.value && canSyncToCloud()) {
                     triggerAutoSync()
                 }
             }
@@ -148,6 +149,10 @@ class SyncCoordinator(
                 return@launch
             }
 
+            if (!canSyncToCloud()) {
+                return@launch
+            }
+
             val pendingItems = db.syncOutboxDao().getPendingOrError()
             if (pendingItems.isEmpty() && !force) return@launch
 
@@ -159,12 +164,18 @@ class SyncCoordinator(
                 }
 
                 val pushResult = cloudPushHandler()
-                pushResult.onSuccess {
-                    pendingItems.forEach { item ->
-                        db.syncOutboxDao().updateStatus(item.id, "SYNCED", "", item.retryCount)
+                pushResult.onSuccess { uploaded ->
+                    if (uploaded) {
+                        pendingItems.forEach { item ->
+                            db.syncOutboxDao().updateStatus(item.id, "SYNCED", "", item.retryCount)
+                        }
+                        db.chatMessageDao().markAllSynced()
+                        _lastSyncedAt.value = System.currentTimeMillis()
+                    } else {
+                        pendingItems.forEach { item ->
+                            db.syncOutboxDao().updateStatus(item.id, "PENDING", "", item.retryCount)
+                        }
                     }
-                    db.chatMessageDao().markAllSynced()
-                    _lastSyncedAt.value = System.currentTimeMillis()
                 }.onFailure { err ->
                     val errMsg = err.message ?: "Cloud sync error"
                     _lastError.value = errMsg

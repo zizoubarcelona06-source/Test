@@ -1,0 +1,42 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Crawler track -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M14,68 C14,63 18,60 22,60 L60,60 C65,60 69,63 69,68 C69,73 65,76 60,76 L22,76 C18,76 14,73 14,68 Z" />
+    <path
+        android:fillColor="#475569"
+        android:pathData="M21,64 A4,4 0 1,1 20.99,64 Z M34,64 A4,4 0 1,1 33.99,64 Z M47,64 A4,4 0 1,1 46.99,64 Z M60,64 A4,4 0 1,1 59.99,64 Z" />
+    <!-- Cab & Engine Body -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M18,44 L36,44 L36,58 L18,58 Z" />
+    <path
+        android:fillColor="#D97706"
+        android:pathData="M36,28 L54,28 L58,44 L58,58 L36,58 Z" />
+    <!-- Cab Window -->
+    <path
+        android:fillColor="#BAE6FD"
+        android:pathData="M40,32 L51,32 L54,43 L40,43 Z" />
+    <!-- Boom Arm -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M54,46 L68,20 L74,23 L60,50 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M68,20 L80,46 L74,49 L64,25 Z" />
+    <!-- Hydraulic Piston -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M56,36 L67,29 L68,31 L57,38 Z" />
+    <!-- Bucket -->
+    <path
+        android:fillColor="#334155"
+        android:pathData="M74,48 L86,50 L84,64 L72,61 Z" />
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M70,60 L73,65 L75,61 Z M75,62 L78,66 L80,62 Z" />
+</vector>

@@ -2,6 +2,7 @@ package com.example.ui.screens.projects
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,6 +57,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.localization.LocalAppStrings
+import com.example.core.security.RolePermissionPolicy
+import com.example.core.security.RolePermissions
 import com.example.core.util.Formatters
 import com.example.data.local.entity.BtpConstants
 import com.example.data.local.entity.ProjectEntity
@@ -88,7 +93,14 @@ fun ProjectsHubScreen(
     onDeleteSite: (SiteEntity) -> Unit,
     onSaveTask: (ScheduleTaskEntity) -> Unit,
     onToggleTaskComplete: (ScheduleTaskEntity) -> Unit,
-    onDeleteTask: (ScheduleTaskEntity) -> Unit
+    onDeleteTask: (ScheduleTaskEntity) -> Unit,
+    permissions: RolePermissions = RolePermissionPolicy.permissionsFor("مدير عام"),
+    projectsListState: LazyListState = rememberLazyListState(),
+    sitesListState: LazyListState = rememberLazyListState(),
+    tasksListState: LazyListState = rememberLazyListState(),
+    onOpenProjectDetail: (ProjectEntity) -> Unit = {},
+    onOpenSiteDetail: (SiteEntity) -> Unit = {},
+    onOpenTaskDetail: (ScheduleTaskEntity) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     var editingProject by remember { mutableStateOf<ProjectEntity?>(null) }
@@ -109,34 +121,41 @@ fun ProjectsHubScreen(
         1 -> uiState.sites.size
         else -> uiState.tasks.size
     }
+    val canCreateCurrent = when (selectedSubTab) {
+        0 -> permissions.canAddProject
+        1 -> permissions.canAddProject
+        else -> permissions.canCreateTask
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    when (selectedSubTab) {
-                        0 -> {
-                            editingProject = null
-                            showProjectDialog = true
+            if (canCreateCurrent) {
+                FloatingActionButton(
+                    onClick = {
+                        when (selectedSubTab) {
+                            0 -> {
+                                editingProject = null
+                                showProjectDialog = true
+                            }
+                            1 -> {
+                                editingSite = null
+                                showSiteDialog = true
+                            }
+                            else -> {
+                                editingTask = null
+                                showTaskDialog = true
+                            }
                         }
-                        1 -> {
-                            editingSite = null
-                            showSiteDialog = true
-                        }
-                        else -> {
-                            editingTask = null
-                            showTaskDialog = true
-                        }
-                    }
-                },
-                containerColor = AmberSecondary,
-                contentColor = Color.White,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.testTag("projects_fab_add")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = strings.addNew)
+                    },
+                    containerColor = AmberSecondary,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.testTag("projects_fab_add")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = strings.addNew)
+                }
             }
         }
     ) { innerPadding ->
@@ -212,19 +231,22 @@ fun ProjectsHubScreen(
                                 icon = Icons.Outlined.Apartment,
                                 title = strings.emptyProjectsTitle,
                                 subtitle = strings.emptyProjectsSub,
-                                actionLabel = strings.addProject,
-                                onAction = {
-                                    editingProject = null
-                                    showProjectDialog = true
-                                }
+                                actionLabel = if (permissions.canAddProject) strings.addProject else null,
+                                onAction = if (permissions.canAddProject) {
+                                    {
+                                        editingProject = null
+                                        showProjectDialog = true
+                                    }
+                                } else null
                             )
                         } else if (twoColumns) {
                             val rows = uiState.projects.chunked(2)
                             LazyColumn(
+                                state = projectsListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(rows) { rowItems ->
+                                items(rows, key = { it.first().id }) { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -233,6 +255,8 @@ fun ProjectsHubScreen(
                                             ProjectItemCard(
                                                 project = project,
                                                 currency = currency,
+                                                canModify = permissions.canAddProject,
+                                                onClick = { onOpenProjectDetail(project) },
                                                 onEdit = {
                                                     editingProject = project
                                                     showProjectDialog = true
@@ -249,6 +273,7 @@ fun ProjectsHubScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = projectsListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -256,6 +281,8 @@ fun ProjectsHubScreen(
                                     ProjectItemCard(
                                         project = project,
                                         currency = currency,
+                                        canModify = permissions.canAddProject,
+                                        onClick = { onOpenProjectDetail(project) },
                                         onEdit = {
                                             editingProject = project
                                             showProjectDialog = true
@@ -272,19 +299,22 @@ fun ProjectsHubScreen(
                                 icon = Icons.Outlined.Domain,
                                 title = strings.emptySitesTitle,
                                 subtitle = strings.emptySitesSub,
-                                actionLabel = strings.addSite,
-                                onAction = {
-                                    editingSite = null
-                                    showSiteDialog = true
-                                }
+                                actionLabel = if (permissions.canAddProject) strings.addSite else null,
+                                onAction = if (permissions.canAddProject) {
+                                    {
+                                        editingSite = null
+                                        showSiteDialog = true
+                                    }
+                                } else null
                             )
                         } else if (twoColumns) {
                             val rows = uiState.sites.chunked(2)
                             LazyColumn(
+                                state = sitesListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(rows) { rowItems ->
+                                items(rows, key = { it.first().id }) { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -292,6 +322,8 @@ fun ProjectsHubScreen(
                                         rowItems.forEach { site ->
                                             SiteItemCard(
                                                 site = site,
+                                                canModify = permissions.canAddProject,
+                                                onClick = { onOpenSiteDetail(site) },
                                                 onEdit = {
                                                     editingSite = site
                                                     showSiteDialog = true
@@ -308,12 +340,15 @@ fun ProjectsHubScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = sitesListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(uiState.sites, key = { it.id }) { site ->
                                     SiteItemCard(
                                         site = site,
+                                        canModify = permissions.canAddProject,
+                                        onClick = { onOpenSiteDetail(site) },
                                         onEdit = {
                                             editingSite = site
                                             showSiteDialog = true
@@ -330,19 +365,22 @@ fun ProjectsHubScreen(
                                 icon = Icons.Outlined.CalendarMonth,
                                 title = strings.emptyTasksTitle,
                                 subtitle = strings.emptyTasksSub,
-                                actionLabel = strings.addTask,
-                                onAction = {
-                                    editingTask = null
-                                    showTaskDialog = true
-                                }
+                                actionLabel = if (permissions.canCreateTask) strings.addTask else null,
+                                onAction = if (permissions.canCreateTask) {
+                                    {
+                                        editingTask = null
+                                        showTaskDialog = true
+                                    }
+                                } else null
                             )
                         } else if (twoColumns) {
                             val rows = uiState.tasks.chunked(2)
                             LazyColumn(
+                                state = tasksListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(rows) { rowItems ->
+                                items(rows, key = { it.first().id }) { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -350,6 +388,8 @@ fun ProjectsHubScreen(
                                         rowItems.forEach { task ->
                                             ScheduleTaskCard(
                                                 task = task,
+                                                canModify = permissions.canCreateTask,
+                                                onClick = { onOpenTaskDetail(task) },
                                                 onToggleComplete = { onToggleTaskComplete(task) },
                                                 onEdit = {
                                                     editingTask = task
@@ -367,12 +407,15 @@ fun ProjectsHubScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = tasksListState,
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(uiState.tasks, key = { it.id }) { task ->
                                     ScheduleTaskCard(
                                         task = task,
+                                        canModify = permissions.canCreateTask,
+                                        onClick = { onOpenTaskDetail(task) },
                                         onToggleComplete = { onToggleTaskComplete(task) },
                                         onEdit = {
                                             editingTask = task
@@ -466,6 +509,8 @@ fun ProjectsHubScreen(
 private fun ProjectItemCard(
     project: ProjectEntity,
     currency: String,
+    canModify: Boolean,
+    onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -476,7 +521,11 @@ private fun ProjectItemCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("project_card_${project.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -546,7 +595,9 @@ private fun ProjectItemCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                if (canModify) {
+                    ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                }
             }
         }
     }
@@ -555,6 +606,8 @@ private fun ProjectItemCard(
 @Composable
 private fun SiteItemCard(
     site: SiteEntity,
+    canModify: Boolean,
+    onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -565,7 +618,11 @@ private fun SiteItemCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("site_card_${site.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -637,8 +694,10 @@ private fun SiteItemCard(
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+            if (canModify) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+                }
             }
         }
     }
@@ -647,6 +706,8 @@ private fun SiteItemCard(
 @Composable
 private fun ScheduleTaskCard(
     task: ScheduleTaskEntity,
+    canModify: Boolean,
+    onClick: () -> Unit,
     onToggleComplete: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -662,7 +723,11 @@ private fun ScheduleTaskCard(
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("task_card_${task.id}")
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -708,7 +773,9 @@ private fun ScheduleTaskCard(
                     color = AmberSecondary
                 )
             }
-            ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+            if (canModify) {
+                ItemActionsRow(onEdit = onEdit, onDelete = onDelete)
+            }
         }
     }
 }
