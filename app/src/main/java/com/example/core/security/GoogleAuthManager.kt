@@ -8,7 +8,6 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -38,11 +37,22 @@ class GoogleAuthManager(private val appContext: Context) {
     val currentFirebaseUser: FirebaseUser?
         get() = Firebase.auth.currentUser
 
+    private fun resolveWebClientId(): String {
+        val resId = appContext.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            appContext.packageName
+        )
+        return if (resId != 0) appContext.getString(resId) else ""
+    }
+
     suspend fun signInWithGoogle(activityContext: Context): GoogleSignInOutcome {
         return try {
-            val webClientId = appContext.getString(R.string.default_web_client_id)
-            val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(webClientId)
-                .build()
+            val webClientId = resolveWebClientId()
+            if (webClientId.isBlank()) {
+                return GoogleSignInOutcome.Error("Missing Firebase configuration (google-services.json)")
+            }
+            val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(webClientId).build()
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(signInWithGoogleOption)
                 .build()
@@ -65,7 +75,10 @@ class GoogleAuthManager(private val appContext: Context) {
             return GoogleSignInOutcome.Success(Firebase.auth.currentUser!!)
         }
         return try {
-            val webClientId = appContext.getString(R.string.default_web_client_id)
+            val webClientId = resolveWebClientId()
+            if (webClientId.isBlank()) {
+                return GoogleSignInOutcome.NoSavedCredential
+            }
             val googleIdOption = GetGoogleIdOption.Builder()
                 .setFilterByAuthorizedAccounts(true)
                 .setServerClientId(webClientId)
