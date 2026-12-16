@@ -106,7 +106,17 @@ fun ExpenseFormDialog(
                                 date = date,
                                 projectName = projectName.ifBlank { "-" },
                                 paymentMethod = paymentMethod,
-                                notes = notes.trim()
+                                notes = notes.trim(),
+                                companyId = initial?.companyId ?: com.example.data.local.entity.DEFAULT_COMPANY_ID,
+                                currency = initial?.currency ?: "د.ج",
+                                exchangeRate = initial?.exchangeRate ?: 1.0,
+                                baseAmount = amt * (initial?.exchangeRate ?: 1.0),
+                                department = initial?.department ?: category,
+                                beneficiary = initial?.beneficiary ?: "",
+                                recordedBy = initial?.recordedBy ?: "",
+                                status = initial?.status ?: "مصادق",
+                                ledgerEntryId = initial?.ledgerEntryId,
+                                sourceRefKey = initial?.sourceRefKey ?: ""
                             )
                         )
                     }
@@ -205,7 +215,14 @@ fun InvoiceFormDialog(
                                 paidAmount = paid,
                                 issueDate = issueDate,
                                 dueDate = dueDate,
-                                status = derivedStatus
+                                status = derivedStatus,
+                                companyId = initial?.companyId ?: com.example.data.local.entity.DEFAULT_COMPANY_ID,
+                                currency = initial?.currency ?: "د.ج",
+                                exchangeRate = initial?.exchangeRate ?: 1.0,
+                                baseAmount = total * (initial?.exchangeRate ?: 1.0),
+                                taxAmount = initial?.taxAmount ?: 0.0,
+                                approvedBy = initial?.approvedBy ?: "",
+                                notes = initial?.notes ?: ""
                             )
                         )
                     }
@@ -318,7 +335,8 @@ fun ClientFormDialog(
                                 email = email.ifBlank { "-" },
                                 address = address.ifBlank { "-" },
                                 taxId = taxId.ifBlank { "-" },
-                                notes = notes.trim()
+                                notes = notes.trim(),
+                                companyId = initial?.companyId ?: com.example.data.local.entity.DEFAULT_COMPANY_ID
                             )
                         )
                     }
@@ -388,7 +406,8 @@ fun SupplierFormDialog(
                                 email = email.ifBlank { "-" },
                                 address = address.ifBlank { "-" },
                                 balanceOwed = balance.toDoubleOrNull() ?: 0.0,
-                                notes = notes.trim()
+                                notes = notes.trim(),
+                                companyId = initial?.companyId ?: com.example.data.local.entity.DEFAULT_COMPANY_ID
                             )
                         )
                     }

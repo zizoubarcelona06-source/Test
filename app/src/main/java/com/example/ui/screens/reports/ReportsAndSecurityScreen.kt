@@ -80,9 +80,17 @@ import com.example.core.sector.SectorProfile
 import com.example.core.security.AppPreferences
 import com.example.core.security.RolePermissionPolicy
 import com.example.core.security.RolePermissions
+import com.example.core.util.BackupSummary
 import com.example.core.util.Formatters
 import com.example.data.local.entity.BtpConstants
+import com.example.data.local.entity.EquipmentEntity
+import com.example.data.local.entity.EquipmentMaintenanceLogEntity
+import com.example.data.local.entity.FinancialLedgerEntity
+import com.example.data.local.entity.PayrollBatchEntity
+import com.example.data.local.entity.ProjectEntity
+import com.example.data.local.entity.SupplierEntity
 import com.example.data.local.entity.UserAccountEntity
+import com.example.data.local.entity.VehicleEntity
 import com.example.data.remote.CloudWorkspaceState
 import com.example.data.remote.FsCompanyMember
 import com.example.ui.components.BtpBrandEmblem
@@ -103,8 +111,13 @@ import com.example.ui.theme.StatusDangerBg
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusSuccessBg
 import com.example.ui.theme.SteelTertiary
+import com.example.core.update.AppUpdateCheckState
+import com.example.core.update.RemoteReleaseInfo
+import com.example.core.update.UpdateSource
+import com.example.ui.components.AppUpdateSettingsCard
 import com.example.viewmodel.AuthUiState
 import com.example.viewmodel.ReportsUiState
+import java.io.File
 
 @Composable
 fun ReportsAndSecurityScreen(
@@ -132,7 +145,24 @@ fun ReportsAndSecurityScreen(
     onUpdateCloudMemberRole: (memberUid: String, newRole: String) -> Unit = { _, _ -> },
     permissions: RolePermissions = RolePermissionPolicy.permissionsFor("مدير عام"),
     reportsListState: LazyListState = rememberLazyListState(),
-    securityListState: LazyListState = rememberLazyListState()
+    securityListState: LazyListState = rememberLazyListState(),
+    // Enterprise comparisons & offline backup
+    projects: List<ProjectEntity> = emptyList(),
+    equipment: List<EquipmentEntity> = emptyList(),
+    maintenanceLogs: List<EquipmentMaintenanceLogEntity> = emptyList(),
+    vehicles: List<VehicleEntity> = emptyList(),
+    payrollBatches: List<PayrollBatchEntity> = emptyList(),
+    suppliers: List<SupplierEntity> = emptyList(),
+    ledger: List<FinancialLedgerEntity> = emptyList(),
+    onCreateJsonBackup: (onDone: (Result<BackupSummary>) -> Unit) -> Unit = {},
+    onRestoreJsonBackup: (File) -> Unit = {},
+    onFeedback: (String) -> Unit = {},
+    updateCheckState: AppUpdateCheckState = AppUpdateCheckState.Idle,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
+    onSaveUpdateFeedUrl: (String) -> Unit = {},
+    onCheckUpdatesNow: () -> Unit = {},
+    onInstallUpdate: (RemoteReleaseInfo, UpdateSource) -> Unit = { _, _ -> },
+    onCompletePlayUpdate: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val cs = remember(currentLanguage) { cloudStringsFor(currentLanguage) }
@@ -374,6 +404,22 @@ fun ReportsAndSecurityScreen(
                                 }
                             }
                         }
+                    }
+
+                    item {
+                        ReportsEnterpriseComparisonsCard(
+                            reportsState = reportsState,
+                            projects = projects,
+                            equipment = equipment,
+                            maintenanceLogs = maintenanceLogs,
+                            vehicles = vehicles,
+                            payrollBatches = payrollBatches,
+                            suppliers = suppliers,
+                            ledger = ledger,
+                            currency = preferences.currencySymbol,
+                            companyName = preferences.companyName,
+                            onFeedback = onFeedback
+                        )
                     }
 
                     // Share Text Summary Button
@@ -795,6 +841,28 @@ fun ReportsAndSecurityScreen(
                                     }
                                 }
                             }
+                        }
+
+                        item {
+                            AppUpdateSettingsCard(
+                                autoCheckEnabled = preferences.autoCheckUpdates,
+                                savedFeedUrl = preferences.updateFeedUrl,
+                                updateState = updateCheckState,
+                                onToggleAutoCheck = onToggleAutoCheckUpdates,
+                                onSaveFeedUrl = onSaveUpdateFeedUrl,
+                                onCheckNow = onCheckUpdatesNow,
+                                onInstallUpdate = onInstallUpdate,
+                                onCompletePlayUpdate = onCompletePlayUpdate
+                            )
+                        }
+
+                        item {
+                            BackupRestoreAndRbacSection(
+                                permissions = permissions,
+                                currentRole = authState.currentUser?.role ?: "العامل",
+                                onCreateBackup = onCreateJsonBackup,
+                                onRestoreBackup = onRestoreJsonBackup
+                            )
                         }
 
                         item {

@@ -7,6 +7,7 @@ import com.example.core.sync.SyncCoordinator
 import com.example.data.local.BtpDatabase
 import com.example.data.remote.CloudSyncRepository
 import com.example.data.repository.BtpRepository
+import com.example.data.repository.ExtendedOperationsRepository
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -14,7 +15,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 class AppContainer(application: Application) {
-    private val database: BtpDatabase by lazy { BtpDatabase.getInstance(application) }
+    val database: BtpDatabase by lazy { BtpDatabase.getInstance(application) }
 
     val sessionManager: SessionManager by lazy { SessionManager(application) }
 
@@ -98,6 +99,16 @@ class AppContainer(application: Application) {
                 repo.setActiveCompanyId(companyId)
             }
         }
+    }
+
+    val extendedRepository: ExtendedOperationsRepository by lazy {
+        ExtendedOperationsRepository(
+            db = database,
+            activeCompanyId = repository.activeCompanyId,
+            onSyncRecord = { type, id, op, summary ->
+                repository.recordSyncOperation(type, id, op, summary)
+            }
+        )
     }
 }
 

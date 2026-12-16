@@ -2,6 +2,7 @@ package com.example.data.local
 
 import com.example.core.sector.IndustrySector
 import com.example.core.security.SecurityUtils
+import com.example.core.util.CurrencyAndWordsHelper
 import com.example.data.local.entity.ChatChannelEntity
 import com.example.data.local.entity.ChatMessageEntity
 import com.example.data.local.entity.ClientEntity
@@ -9,15 +10,24 @@ import com.example.data.local.entity.CompanyWorkspaceEntity
 import com.example.data.local.entity.DEFAULT_COMPANY_ID
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.EquipmentEntity
+import com.example.data.local.entity.EquipmentMaintenanceLogEntity
 import com.example.data.local.entity.ExpenseEntity
+import com.example.data.local.entity.FinancialAuditLogEntity
+import com.example.data.local.entity.FinancialLedgerEntity
 import com.example.data.local.entity.InvoiceEntity
 import com.example.data.local.entity.MaterialEntity
 import com.example.data.local.entity.NotificationEntity
+import com.example.data.local.entity.PayrollBatchEntity
+import com.example.data.local.entity.PayrollWorkerItemEntity
 import com.example.data.local.entity.ProjectEntity
+import com.example.data.local.entity.ProjectTenderEntity
 import com.example.data.local.entity.ScheduleTaskEntity
+import com.example.data.local.entity.SiteDailyLogEntity
 import com.example.data.local.entity.SiteEntity
 import com.example.data.local.entity.SupplierEntity
 import com.example.data.local.entity.UserAccountEntity
+import com.example.data.local.entity.VehicleEntity
+import com.example.data.local.entity.WarehouseEntity
 
 object DatabaseSeeder {
 
@@ -94,6 +104,7 @@ object DatabaseSeeder {
             seedCompanySampleData(db)
         }
         ensureTopBarSeedData(db)
+        ensureEnterpriseSeedData(db, DEFAULT_COMPANY_ID)
     }
 
     suspend fun resetAndSeedSampleData(db: BtpDatabase, companyId: String = DEFAULT_COMPANY_ID) {
@@ -119,6 +130,7 @@ object DatabaseSeeder {
                 companyName = ws?.name ?: "BTP Company"
             )
         }
+        ensureEnterpriseSeedData(db, companyId)
     }
 
     suspend fun seedStarterDataForSectorCompany(
@@ -1210,5 +1222,170 @@ object DatabaseSeeder {
                 assignedToUserId = 2L
             )
         )
+    }
+
+    suspend fun ensureEnterpriseSeedData(db: BtpDatabase, companyId: String = DEFAULT_COMPANY_ID) {
+        if (db.currencyRateDao().count() == 0) {
+            db.currencyRateDao().upsertAll(CurrencyAndWordsHelper.defaultCurrencies)
+        }
+        if (db.warehouseDao().countByCompany(companyId) == 0) {
+            db.warehouseDao().insert(
+                WarehouseEntity(
+                    name = "المخزن المركزي للعتاد وقطع الغيار",
+                    type = "مخزن",
+                    location = "المنطقة الصناعية وادي السمار - الجزائر",
+                    managerName = "أمين المخزن",
+                    capacityNote = "يتسع لـ 45 آلة ومعدات كهربائية وسباكة",
+                    companyId = companyId
+                )
+            )
+            db.warehouseDao().insert(
+                WarehouseEntity(
+                    name = "ورشة الصيانة والإصلاح المركزية",
+                    type = "ورشة إصلاح",
+                    location = "القاعدة اللوجستية الرئيسية",
+                    managerName = "مسؤول الورشة الميكانيكية",
+                    capacityNote = "صيانة ميكانيكية، تلحيم، كهرباء صناعية وتبريد",
+                    companyId = companyId
+                )
+            )
+        }
+        if (db.vehicleDao().countByCompany(companyId) == 0) {
+            db.vehicleDao().insert(
+                VehicleEntity(
+                    name = "شاحنة قلاب HOWO 6x4",
+                    plateNumber = "01425-126-16",
+                    vehicleType = "شاحنة نقل المواد",
+                    brandModel = "Sinotruk HOWO 371",
+                    driverName = "مصطفى بلقاسم",
+                    assignedProjectName = "إقامة الياسمين السكنية (120 وحدة)",
+                    status = "في الخدمة",
+                    purchaseCost = 14500000.0,
+                    insuranceCost = 185000.0,
+                    insuranceExpiry = "2027-04-30",
+                    fuelCostTotal = 142000.0,
+                    maintenanceCostTotal = 65000.0,
+                    odometerKm = 48200.0,
+                    companyId = companyId
+                )
+            )
+            db.vehicleDao().insert(
+                VehicleEntity(
+                    name = "حافلة نقل العمال Coaster",
+                    plateNumber = "08911-125-16",
+                    vehicleType = "مركبة نقل العمال",
+                    brandModel = "Toyota Coaster 30P",
+                    driverName = "كمال بن عمر",
+                    assignedProjectName = "توسعة الطريق السريع المقطع الشرقي",
+                    status = "في الخدمة",
+                    purchaseCost = 9200000.0,
+                    insuranceCost = 110000.0,
+                    insuranceExpiry = "2027-03-15",
+                    fuelCostTotal = 98000.0,
+                    maintenanceCostTotal = 34000.0,
+                    odometerKm = 61500.0,
+                    companyId = companyId
+                )
+            )
+            db.vehicleDao().insert(
+                VehicleEntity(
+                    name = "سيارة إدارية Hilux 4x4",
+                    plateNumber = "04532-126-16",
+                    vehicleType = "سيارة إدارية",
+                    brandModel = "Toyota Hilux Double Cab",
+                    driverName = "كريم منصوري",
+                    assignedProjectName = "المركز التجاري النخيل",
+                    status = "في الخدمة",
+                    purchaseCost = 7800000.0,
+                    insuranceCost = 95000.0,
+                    insuranceExpiry = "2027-06-01",
+                    fuelCostTotal = 54000.0,
+                    odometerKm = 29400.0,
+                    companyId = companyId
+                )
+            )
+        }
+        if (db.payrollBatchDao().countByCompany(companyId) == 0) {
+            val emps = db.employeeDao().getAllByCompany(companyId)
+            if (emps.isNotEmpty()) {
+                val totalGross = emps.sumOf { it.estimatedMonthlyGross }
+                val batchId = db.payrollBatchDao().insert(
+                    PayrollBatchEntity(
+                        operationNumber = "PAY-2026-0001",
+                        periodLabel = "2026-12",
+                        projectName = "كافة المشاريع",
+                        workersCount = emps.size,
+                        totalGrossWages = totalGross,
+                        totalAdvancesDeducted = 0.0,
+                        totalDeductions = 0.0,
+                        totalBonuses = 0.0,
+                        netPayable = totalGross,
+                        paidAmount = 0.0,
+                        currency = "د.ج",
+                        dueDate = "2026-12-30",
+                        approvedBy = "أحمد بن علي",
+                        approvedAt = System.currentTimeMillis(),
+                        status = "مستحق",
+                        notes = "كشف أجور الشهر الحالي جاهز للدفع الجزئي أو الكلي",
+                        companyId = companyId
+                    )
+                )
+                db.payrollWorkerItemDao().insertAll(
+                    emps.map { e ->
+                        PayrollWorkerItemEntity(
+                            batchId = batchId,
+                            employeeId = e.id,
+                            employeeName = e.fullName,
+                            role = e.role,
+                            wageType = e.wageType,
+                            baseRate = e.dailyWage,
+                            workedDays = e.workedDays,
+                            workedHours = e.workedHours,
+                            grossWage = e.estimatedMonthlyGross,
+                            netDue = e.estimatedNetPayable,
+                            status = "مستحق",
+                            companyId = companyId
+                        )
+                    }
+                )
+            }
+        }
+        if (db.financialLedgerDao().countByCompany(companyId) == 0) {
+            val lId = db.financialLedgerDao().insert(
+                FinancialLedgerEntity(
+                    operationNumber = "OP-2026-0001",
+                    operationType = "INCOME",
+                    category = "الإيرادات",
+                    title = "دفعة أولى - إقامة الياسمين السكنية",
+                    amount = 8500000.0,
+                    currency = "د.ج",
+                    exchangeRate = 1.0,
+                    baseAmount = 8500000.0,
+                    projectName = "إقامة الياسمين السكنية (120 وحدة)",
+                    department = "المشاريع",
+                    beneficiaryOrSupplier = "ديوان الترقية والتسيير العقاري",
+                    recordedBy = "سهام بوعلام",
+                    approvedBy = "أحمد بن علي",
+                    date = "2026-11-15",
+                    paymentMethod = "تحويل بنكي",
+                    paymentStatus = "مدفوع",
+                    documentRef = "INV-2026-101",
+                    isApproved = true,
+                    sourceKey = "SEED_INIT_1",
+                    companyId = companyId
+                )
+            )
+            db.financialAuditLogDao().insert(
+                FinancialAuditLogEntity(
+                    ledgerId = lId,
+                    operationNumber = "OP-2026-0001",
+                    actionType = "APPROVE",
+                    modifiedBy = "أحمد بن علي",
+                    reason = "رصيد افتتاحي معتمد ومؤمّن ضد الحذف",
+                    newSummary = "8,500,000 د.ج",
+                    companyId = companyId
+                )
+            )
+        }
     }
 }

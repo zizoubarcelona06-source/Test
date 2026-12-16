@@ -79,11 +79,15 @@ import com.example.ui.theme.StatusWarningBg
 @Composable
 fun statusBadgeColors(status: String): Pair<Color, Color> {
     return when (status) {
-        "قيد التنفيذ", "نشط", "في الخدمة", "حاضر", "آمن", "مدفوعة", "مكتمل" ->
+        "قيد التنفيذ", "نشط", "في الخدمة", "حاضر", "آمن", "مدفوعة", "مكتمل",
+        "مدفوع بالكامل", "مصادق", "مدفوع", "في المشروع", "صفقة فائزة", "متاح" ->
             StatusSuccessBg to StatusSuccess
-        "تنبيه", "صيانة", "مدفوعة جزئياً", "إجازة", "مخطط", "متوسطة" ->
+        "تنبيه", "صيانة", "مدفوعة جزئياً", "مدفوع جزئياً", "إجازة", "مخطط", "متوسطة",
+        "مستحق", "في المخزن", "في الورشة", "قيد الإصلاح", "قيد الدراسة", "عرض مقدم",
+        "معار", "مجدول", "متأخر" ->
             StatusWarningBg to StatusWarning
-        "طارئ", "متوقف", "مغلق", "غائب", "متأخرة", "غير مدفوعة", "عالية" ->
+        "طارئ", "متوقف", "مغلق", "غائب", "متأخرة", "غير مدفوعة", "غير مدفوع",
+        "عالية", "معطل", "ملغى", "ملغاة", "مرفوض" ->
             StatusDangerBg to StatusDanger
         else -> StatusInfoBg to StatusInfo
     }
@@ -339,9 +343,11 @@ fun BtpSegmentedTabs(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         shape = RoundedCornerShape(14.dp)
     ) {
+        val useScroll = tabs.size > 3
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (useScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -349,8 +355,8 @@ fun BtpSegmentedTabs(
                 val selected = index == selectedIndex
                 Surface(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 42.dp)
+                        .then(if (useScroll) Modifier else Modifier.weight(1f))
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { onSelect(index) }
                         .testTag("tab_$index"),
@@ -358,7 +364,13 @@ fun BtpSegmentedTabs(
                     shape = RoundedCornerShape(10.dp),
                     shadowElevation = if (selected) 2.dp else 0.dp
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(
+                            horizontal = if (useScroll) 14.dp else 6.dp,
+                            vertical = 8.dp
+                        )
+                    ) {
                         Text(
                             text = title,
                             style = MaterialTheme.typography.labelLarge,

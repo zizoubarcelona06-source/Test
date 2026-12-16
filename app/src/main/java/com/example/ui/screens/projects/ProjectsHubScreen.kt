@@ -62,7 +62,9 @@ import com.example.core.security.RolePermissions
 import com.example.core.util.Formatters
 import com.example.data.local.entity.BtpConstants
 import com.example.data.local.entity.ProjectEntity
+import com.example.data.local.entity.ProjectTenderEntity
 import com.example.data.local.entity.ScheduleTaskEntity
+import com.example.data.local.entity.SiteDailyLogEntity
 import com.example.data.local.entity.SiteEntity
 import com.example.ui.components.BtpBrandEmblem
 import com.example.ui.components.BtpSegmentedTabs
@@ -100,7 +102,13 @@ fun ProjectsHubScreen(
     tasksListState: LazyListState = rememberLazyListState(),
     onOpenProjectDetail: (ProjectEntity) -> Unit = {},
     onOpenSiteDetail: (SiteEntity) -> Unit = {},
-    onOpenTaskDetail: (ScheduleTaskEntity) -> Unit = {}
+    onOpenTaskDetail: (ScheduleTaskEntity) -> Unit = {},
+    currentUserFullName: String = "المدير العام",
+    siteDailyLogs: List<SiteDailyLogEntity> = emptyList(),
+    projectTenders: List<ProjectTenderEntity> = emptyList(),
+    onSaveSiteDailyLog: (SiteDailyLogEntity) -> Unit = {},
+    onSaveProjectTender: (ProjectTenderEntity) -> Unit = {},
+    onDeleteProjectTender: (ProjectTenderEntity) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     var editingProject by remember { mutableStateOf<ProjectEntity?>(null) }
@@ -119,12 +127,16 @@ fun ProjectsHubScreen(
     val activeCount = when (selectedSubTab) {
         0 -> uiState.projects.size
         1 -> uiState.sites.size
-        else -> uiState.tasks.size
+        2 -> uiState.tasks.size
+        3 -> siteDailyLogs.size
+        4 -> uiState.tasks.size
+        else -> projectTenders.size
     }
     val canCreateCurrent = when (selectedSubTab) {
         0 -> permissions.canAddProject
         1 -> permissions.canAddProject
-        else -> permissions.canCreateTask
+        2 -> permissions.canCreateTask
+        else -> false
     }
 
     Scaffold(
@@ -203,23 +215,32 @@ fun ProjectsHubScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 BtpSegmentedTabs(
-                tabs = listOf(strings.tabProjects, strings.tabSites, strings.tabSchedules),
-                selectedIndex = selectedSubTab,
-                onSelect = onSubTabChange
-            )
+                    tabs = listOf(
+                        strings.tabProjects,
+                        strings.tabSites,
+                        strings.tabSchedules,
+                        "المتابعة اليومية",
+                        "الجدول Gantt",
+                        "الصفقات والعروض"
+                    ),
+                    selectedIndex = selectedSubTab,
+                    onSelect = onSubTabChange
+                )
 
-            SearchAndFilterRow(
-                query = uiState.searchQuery,
-                onQueryChange = onSearchChange,
-                placeholder = when (selectedSubTab) {
-                    0 -> strings.searchProjectsHint
-                    1 -> strings.searchSitesHint
-                    else -> strings.searchTasksHint
-                },
-                filters = if (selectedSubTab == 0) listOf("الكل") + BtpConstants.projectStatuses else emptyList(),
-                selectedFilter = uiState.selectedStatusFilter,
-                onFilterSelect = onStatusFilterChange
-            )
+                if (selectedSubTab in 0..2) {
+                    SearchAndFilterRow(
+                        query = uiState.searchQuery,
+                        onQueryChange = onSearchChange,
+                        placeholder = when (selectedSubTab) {
+                            0 -> strings.searchProjectsHint
+                            1 -> strings.searchSitesHint
+                            else -> strings.searchTasksHint
+                        },
+                        filters = if (selectedSubTab == 0) listOf("الكل") + BtpConstants.projectStatuses else emptyList(),
+                        selectedFilter = uiState.selectedStatusFilter,
+                        onFilterSelect = onStatusFilterChange
+                    )
+                }
 
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
                 val twoColumns = maxWidth >= 680.dp
@@ -359,7 +380,7 @@ fun ProjectsHubScreen(
                             }
                         }
                     }
-                    else -> {
+                    2 -> {
                         if (uiState.tasks.isEmpty()) {
                             EmptyStateView(
                                 icon = Icons.Outlined.CalendarMonth,
@@ -426,6 +447,32 @@ fun ProjectsHubScreen(
                                 }
                             }
                         }
+                    }
+                    3 -> {
+                        SiteDailyLogsTabSection(
+                            dailyLogs = siteDailyLogs,
+                            sites = uiState.sites,
+                            projects = uiState.projects,
+                            currentUserFullName = currentUserFullName,
+                            permissions = permissions,
+                            onSaveLog = onSaveSiteDailyLog
+                        )
+                    }
+                    4 -> {
+                        GanttTimelineTabSection(
+                            projects = uiState.projects,
+                            tasks = uiState.tasks,
+                            onToggleTaskComplete = onToggleTaskComplete
+                        )
+                    }
+                    else -> {
+                        ProjectTendersTabSection(
+                            tenders = projectTenders,
+                            currency = currency,
+                            permissions = permissions,
+                            onSaveTender = onSaveProjectTender,
+                            onDeleteTender = onDeleteProjectTender
+                        )
                     }
                 }
             }

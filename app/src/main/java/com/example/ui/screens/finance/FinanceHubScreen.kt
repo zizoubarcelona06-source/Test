@@ -65,7 +65,10 @@ import com.example.core.security.RolePermissions
 import com.example.core.util.Formatters
 import com.example.data.local.entity.BtpConstants
 import com.example.data.local.entity.ClientEntity
+import com.example.data.local.entity.CurrencyRateEntity
 import com.example.data.local.entity.ExpenseEntity
+import com.example.data.local.entity.FinancialAuditLogEntity
+import com.example.data.local.entity.FinancialLedgerEntity
 import com.example.data.local.entity.InvoiceEntity
 import com.example.data.local.entity.SupplierEntity
 import com.example.ui.components.BtpBrandEmblem
@@ -112,7 +115,23 @@ fun FinanceHubScreen(
     onOpenExpenseDetail: (ExpenseEntity) -> Unit = {},
     onOpenInvoiceDetail: (InvoiceEntity) -> Unit = {},
     onOpenClientDetail: (ClientEntity) -> Unit = {},
-    onOpenSupplierDetail: (SupplierEntity) -> Unit = {}
+    onOpenSupplierDetail: (SupplierEntity) -> Unit = {},
+    // Enterprise Smart Ledger & Multi-Currency params
+    companyName: String = "شركة البنيان",
+    currentUserFullName: String = "المحاسب",
+    financialLedger: List<FinancialLedgerEntity> = emptyList(),
+    financialAuditLogs: List<FinancialAuditLogEntity> = emptyList(),
+    currencyRates: List<CurrencyRateEntity> = emptyList(),
+    onPostManualLedgerEntry: (
+        opType: String, category: String, title: String, amount: Double, currency: String,
+        projectName: String, dept: String, beneficiary: String, recordedBy: String,
+        method: String, status: String, docRef: String, approveNow: Boolean, notes: String
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    onApproveLedgerEntry: (FinancialLedgerEntity) -> Unit = {},
+    onEditLedgerWithAudit: (entry: FinancialLedgerEntity, title: String, amount: Double, status: String, reason: String) -> Unit = { _, _, _, _, _ -> },
+    onAttemptDeleteLedger: (FinancialLedgerEntity) -> Unit = {},
+    onSaveCurrencyRate: (CurrencyRateEntity) -> Unit = {},
+    onFeedback: (String) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
 
@@ -136,14 +155,16 @@ fun FinanceHubScreen(
     val activeCount = when (selectedSubTab) {
         0 -> uiState.expenses.size
         1 -> uiState.invoices.size
-        else -> if (partnerTypeTab == 0) uiState.clients.size else uiState.suppliers.size
+        2 -> if (partnerTypeTab == 0) uiState.clients.size else uiState.suppliers.size
+        3 -> financialLedger.size
+        else -> currencyRates.size
     }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (permissions.canAddExpense) {
+            if (permissions.canAddExpense && selectedSubTab in 0..2) {
                 FloatingActionButton(
                     onClick = {
                         when (selectedSubTab) {
@@ -313,23 +334,31 @@ fun FinanceHubScreen(
             }
 
             BtpSegmentedTabs(
-                tabs = listOf(strings.tabExpenses, strings.tabInvoices, strings.tabPartners),
+                tabs = listOf(
+                    strings.tabExpenses,
+                    strings.tabInvoices,
+                    strings.tabPartners,
+                    "السجل الذكي",
+                    "العملات والصرف"
+                ),
                 selectedIndex = selectedSubTab,
                 onSelect = onSubTabChange
             )
 
-            SearchAndFilterRow(
-                query = uiState.searchQuery,
-                onQueryChange = onSearchChange,
-                placeholder = when (selectedSubTab) {
-                    0 -> strings.searchExpensesHint
-                    1 -> strings.searchInvoicesHint
-                    else -> strings.searchPartnersHint
-                },
-                filters = if (selectedSubTab == 0) listOf("الكل") + BtpConstants.expenseCategories else emptyList(),
-                selectedFilter = uiState.expenseCategoryFilter,
-                onFilterSelect = onExpenseCategoryChange
-            )
+            if (selectedSubTab in 0..2) {
+                SearchAndFilterRow(
+                    query = uiState.searchQuery,
+                    onQueryChange = onSearchChange,
+                    placeholder = when (selectedSubTab) {
+                        0 -> strings.searchExpensesHint
+                        1 -> strings.searchInvoicesHint
+                        else -> strings.searchPartnersHint
+                    },
+                    filters = if (selectedSubTab == 0) listOf("الكل") + BtpConstants.expenseCategories else emptyList(),
+                    selectedFilter = uiState.expenseCategoryFilter,
+                    onFilterSelect = onExpenseCategoryChange
+                )
+            }
 
             if (selectedSubTab == 2) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -494,7 +523,7 @@ fun FinanceHubScreen(
                             }
                         }
                     }
-                    else -> {
+                    2 -> {
                         if (partnerTypeTab == 0) {
                             if (uiState.clients.isEmpty()) {
                                 EmptyStateView(
@@ -624,6 +653,30 @@ fun FinanceHubScreen(
                                 }
                             }
                         }
+                    }
+                    3 -> {
+                        SmartLedgerTabSection(
+                            ledger = financialLedger,
+                            auditLogs = financialAuditLogs,
+                            projectNames = projectNames,
+                            currency = currency,
+                            companyName = companyName,
+                            currentUserFullName = currentUserFullName,
+                            permissions = permissions,
+                            onPostManualEntry = onPostManualLedgerEntry,
+                            onApproveEntry = onApproveLedgerEntry,
+                            onEditWithAudit = onEditLedgerWithAudit,
+                            onAttemptDelete = onAttemptDeleteLedger,
+                            onFeedback = onFeedback
+                        )
+                    }
+                    else -> {
+                        CurrenciesExchangeTabSection(
+                            rates = currencyRates,
+                            baseCurrency = currency,
+                            permissions = permissions,
+                            onSaveRate = onSaveCurrencyRate
+                        )
                     }
                 }
             }

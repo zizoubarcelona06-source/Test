@@ -62,7 +62,15 @@ import com.example.core.util.EquipmentImageArtwork
 import com.example.core.util.Formatters
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.EquipmentEntity
+import com.example.data.local.entity.EquipmentMaintenanceLogEntity
+import com.example.data.local.entity.EquipmentMovementEntity
 import com.example.data.local.entity.MaterialEntity
+import com.example.data.local.entity.PayrollBatchEntity
+import com.example.data.local.entity.PayrollPaymentEntity
+import com.example.data.local.entity.PayrollWorkerItemEntity
+import com.example.data.local.entity.VehicleEntity
+import com.example.data.local.entity.VehicleTripLogEntity
+import com.example.data.local.entity.WarehouseEntity
 import com.example.ui.components.BtpBrandEmblem
 import com.example.ui.components.BtpSegmentedTabs
 import com.example.ui.components.BtpUnifiedModuleIcon
@@ -103,7 +111,26 @@ fun ResourcesHubScreen(
     materialsListState: LazyListState = rememberLazyListState(),
     onOpenEmployeeDetail: (EmployeeEntity) -> Unit = {},
     onOpenEquipmentDetail: (EquipmentEntity) -> Unit = {},
-    onOpenMaterialDetail: (MaterialEntity) -> Unit = {}
+    onOpenMaterialDetail: (MaterialEntity) -> Unit = {},
+    // Enterprise HR/Payroll, Warehouses/Workshop, Transport params
+    companyName: String = "شركة البنيان",
+    currentUserFullName: String = "المدير العام",
+    projectNames: List<String> = emptyList(),
+    payrollBatches: List<PayrollBatchEntity> = emptyList(),
+    payrollItems: List<PayrollWorkerItemEntity> = emptyList(),
+    payrollPayments: List<PayrollPaymentEntity> = emptyList(),
+    warehouses: List<WarehouseEntity> = emptyList(),
+    maintenanceLogs: List<EquipmentMaintenanceLogEntity> = emptyList(),
+    equipmentMovements: List<EquipmentMovementEntity> = emptyList(),
+    vehicles: List<VehicleEntity> = emptyList(),
+    vehicleTrips: List<VehicleTripLogEntity> = emptyList(),
+    onGeneratePayrollBatch: (period: String, project: String, dueDate: String, approvedBy: String, currency: String, notes: String) -> Unit = { _, _, _, _, _, _ -> },
+    onRecordPayrollPayment: (batch: PayrollBatchEntity, amount: Double, method: String, ref: String, paidBy: String, notes: String) -> Unit = { _, _, _, _, _, _ -> },
+    onUpdatePayrollStatus: (PayrollBatchEntity, String) -> Unit = { _, _ -> },
+    onSaveWarehouse: (WarehouseEntity) -> Unit = {},
+    onSaveVehicle: (VehicleEntity) -> Unit = {},
+    onRecordVehicleTrip: (VehicleTripLogEntity) -> Unit = {},
+    onFeedback: (String) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     var editingEmployee by remember { mutableStateOf<EmployeeEntity?>(null) }
@@ -121,12 +148,16 @@ fun ResourcesHubScreen(
     val activeCount = when (selectedSubTab) {
         0 -> uiState.employees.size
         1 -> uiState.equipment.size
-        else -> uiState.materials.size
+        2 -> uiState.materials.size
+        3 -> payrollBatches.size
+        4 -> warehouses.size + maintenanceLogs.size
+        else -> vehicles.size
     }
     val canCreateCurrent = when (selectedSubTab) {
         0 -> permissions.canAddEmployee
         1 -> permissions.canAddEquipment
-        else -> permissions.canAddEquipment || permissions.canAddProject || permissions.canAddEmployee
+        2 -> permissions.canAddEquipment || permissions.canAddProject || permissions.canAddEmployee
+        else -> false
     }
 
     Scaffold(
@@ -205,20 +236,29 @@ fun ResourcesHubScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 BtpSegmentedTabs(
-                tabs = listOf(strings.tabEmployees, strings.tabEquipment, strings.tabMaterials),
-                selectedIndex = selectedSubTab,
-                onSelect = onSubTabChange
-            )
+                    tabs = listOf(
+                        strings.tabEmployees,
+                        strings.tabEquipment,
+                        strings.tabMaterials,
+                        "الأجور والمستحقات",
+                        "الورشات والمخازن",
+                        "النقل والمركبات"
+                    ),
+                    selectedIndex = selectedSubTab,
+                    onSelect = onSubTabChange
+                )
 
-            SearchAndFilterRow(
-                query = uiState.searchQuery,
-                onQueryChange = onSearchChange,
-                placeholder = when (selectedSubTab) {
-                    0 -> strings.searchEmployeesHint
-                    1 -> strings.searchEquipmentHint
-                    else -> strings.searchMaterialsHint
+                if (selectedSubTab in 0..2) {
+                    SearchAndFilterRow(
+                        query = uiState.searchQuery,
+                        onQueryChange = onSearchChange,
+                        placeholder = when (selectedSubTab) {
+                            0 -> strings.searchEmployeesHint
+                            1 -> strings.searchEquipmentHint
+                            else -> strings.searchMaterialsHint
+                        }
+                    )
                 }
-            )
 
             if (selectedSubTab == 2) {
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -375,7 +415,7 @@ fun ResourcesHubScreen(
                             }
                         }
                     }
-                    else -> {
+                    2 -> {
                         val canModifyMaterials = permissions.canAddEquipment || permissions.canAddProject || permissions.canAddEmployee
                         if (uiState.materials.isEmpty()) {
                             EmptyStateView(
@@ -445,6 +485,45 @@ fun ResourcesHubScreen(
                                 }
                             }
                         }
+                    }
+                    3 -> {
+                        PayrollDuesTabSection(
+                            batches = payrollBatches,
+                            items = payrollItems,
+                            payments = payrollPayments,
+                            projectNames = projectNames,
+                            currency = currency,
+                            companyName = companyName,
+                            currentUserFullName = currentUserFullName,
+                            permissions = permissions,
+                            onGenerateBatch = onGeneratePayrollBatch,
+                            onRecordPayment = onRecordPayrollPayment,
+                            onUpdateStatus = onUpdatePayrollStatus,
+                            onFeedback = onFeedback
+                        )
+                    }
+                    4 -> {
+                        WarehousesWorkshopMaintenanceTab(
+                            equipmentList = uiState.equipment,
+                            warehouses = warehouses,
+                            maintenanceLogs = maintenanceLogs,
+                            movements = equipmentMovements,
+                            currency = currency,
+                            permissions = permissions,
+                            onSaveWarehouse = onSaveWarehouse,
+                            onOpenEquipmentDetail = onOpenEquipmentDetail
+                        )
+                    }
+                    else -> {
+                        TransportFleetTabSection(
+                            vehicles = vehicles,
+                            trips = vehicleTrips,
+                            projectNames = projectNames,
+                            currency = currency,
+                            permissions = permissions,
+                            onSaveVehicle = onSaveVehicle,
+                            onRecordTrip = onRecordVehicleTrip
+                        )
                     }
                 }
             }

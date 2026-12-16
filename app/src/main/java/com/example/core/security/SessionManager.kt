@@ -21,7 +21,10 @@ data class AppPreferences(
     val firebaseUid: String = "",
     val activeCompanyId: String = "",
     val activeCompanyInviteCode: String = "",
-    val activeSectorCode: String = "BTP"
+    val activeSectorCode: String = "BTP",
+    val autoCheckUpdates: Boolean = true,
+    val updateFeedUrl: String = "",
+    val dismissedUpdateVersion: String = ""
 )
 
 class SessionManager(private val context: Context) {
@@ -37,6 +40,9 @@ class SessionManager(private val context: Context) {
         val ACTIVE_COMPANY_ID = stringPreferencesKey("active_company_id")
         val ACTIVE_COMPANY_INVITE_CODE = stringPreferencesKey("active_company_invite_code")
         val ACTIVE_SECTOR_CODE = stringPreferencesKey("active_sector_code")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val UPDATE_FEED_URL = stringPreferencesKey("update_feed_url")
+        val DISMISSED_UPDATE_VERSION = stringPreferencesKey("dismissed_update_version")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.btpDataStore.data.map { prefs ->
@@ -55,7 +61,10 @@ class SessionManager(private val context: Context) {
             firebaseUid = prefs[Keys.FIREBASE_UID] ?: "",
             activeCompanyId = prefs[Keys.ACTIVE_COMPANY_ID] ?: "",
             activeCompanyInviteCode = prefs[Keys.ACTIVE_COMPANY_INVITE_CODE] ?: "",
-            activeSectorCode = prefs[Keys.ACTIVE_SECTOR_CODE] ?: "BTP"
+            activeSectorCode = prefs[Keys.ACTIVE_SECTOR_CODE] ?: "BTP",
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            updateFeedUrl = prefs[Keys.UPDATE_FEED_URL] ?: "",
+            dismissedUpdateVersion = prefs[Keys.DISMISSED_UPDATE_VERSION] ?: ""
         )
     }
 
@@ -149,6 +158,24 @@ class SessionManager(private val context: Context) {
             if (currencySymbol.isNotBlank()) {
                 prefs[Keys.CURRENCY_SYMBOL] = currencySymbol.trim()
             }
+        }
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.btpDataStore.edit { prefs ->
+            prefs[Keys.AUTO_CHECK_UPDATES] = enabled
+        }
+    }
+
+    suspend fun setUpdateFeedUrl(url: String) {
+        context.btpDataStore.edit { prefs ->
+            prefs[Keys.UPDATE_FEED_URL] = url.trim()
+        }
+    }
+
+    suspend fun dismissUpdateVersion(versionName: String) {
+        context.btpDataStore.edit { prefs ->
+            prefs[Keys.DISMISSED_UPDATE_VERSION] = versionName.trim()
         }
     }
 }

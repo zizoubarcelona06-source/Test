@@ -2,6 +2,8 @@ package com.example.ui
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -62,11 +64,14 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -106,7 +111,13 @@ import com.example.core.sector.CustomSectorSpec
 import com.example.core.sector.SectorCatalog
 import com.example.core.sector.SectorProfile
 import com.example.core.security.RolePermissions
+import com.example.BuildConfig
 import com.example.core.sync.SyncState
+import com.example.core.update.AppUpdateCheckState
+import com.example.core.update.AppUpdateHelper
+import com.example.core.update.RemoteReleaseInfo
+import com.example.core.update.UpdateSource
+import com.example.ui.components.AppUpdateAvailableDialog
 import com.example.ui.components.BtpBrandEmblem
 import com.example.ui.components.BtpExitConfirmationDialog
 import com.example.ui.components.BtpInnerNavigationStrip
@@ -147,11 +158,18 @@ import com.example.ui.theme.StatusSuccess
 import com.example.viewmodel.AuthViewModel
 import com.example.viewmodel.BtpViewModelFactory
 import com.example.viewmodel.DashboardViewModel
+import com.example.viewmodel.EnterpriseViewModel
 import com.example.viewmodel.FinanceViewModel
 import com.example.viewmodel.ProjectsViewModel
 import com.example.viewmodel.ReportsViewModel
 import com.example.viewmodel.ResourcesViewModel
 import com.example.viewmodel.TopBarCenterViewModel
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.appupdate.AppUpdateOptions
+import com.google.android.play.core.install.InstallStateUpdatedListener
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.InstallStatus
+import com.google.android.play.core.install.model.UpdateAvailability
 import kotlinx.coroutines.launch
 
 private data class NavItem(
@@ -254,12 +272,31 @@ fun BtpAppRoot(application: BtpApplication) {
                 val financeViewModel: FinanceViewModel = viewModel(factory = factory)
                 val reportsViewModel: ReportsViewModel = viewModel(factory = factory)
                 val topBarViewModel: TopBarCenterViewModel = viewModel(factory = factory)
+                val enterpriseViewModel: EnterpriseViewModel = viewModel(factory = factory)
 
                 val dashboardState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
                 val projectsState by projectsViewModel.uiState.collectAsStateWithLifecycle()
                 val resourcesState by resourcesViewModel.uiState.collectAsStateWithLifecycle()
                 val financeState by financeViewModel.uiState.collectAsStateWithLifecycle()
                 val reportsState by reportsViewModel.uiState.collectAsStateWithLifecycle()
+
+                // Enterprise module reactive states
+                val attendanceLogs by enterpriseViewModel.attendanceLogs.collectAsStateWithLifecycle()
+                val workerTransactions by enterpriseViewModel.workerTransactions.collectAsStateWithLifecycle()
+                val payrollBatches by enterpriseViewModel.payrollBatches.collectAsStateWithLifecycle()
+                val payrollItems by enterpriseViewModel.payrollItems.collectAsStateWithLifecycle()
+                val payrollPayments by enterpriseViewModel.payrollPayments.collectAsStateWithLifecycle()
+                val maintenanceLogs by enterpriseViewModel.maintenanceLogs.collectAsStateWithLifecycle()
+                val warehouses by enterpriseViewModel.warehouses.collectAsStateWithLifecycle()
+                val equipmentMovements by enterpriseViewModel.equipmentMovements.collectAsStateWithLifecycle()
+                val vehicles by enterpriseViewModel.vehicles.collectAsStateWithLifecycle()
+                val vehicleTrips by enterpriseViewModel.vehicleTrips.collectAsStateWithLifecycle()
+                val siteDailyLogs by enterpriseViewModel.siteDailyLogs.collectAsStateWithLifecycle()
+                val projectTenders by enterpriseViewModel.projectTenders.collectAsStateWithLifecycle()
+                val financialLedger by enterpriseViewModel.financialLedger.collectAsStateWithLifecycle()
+                val financialAuditLogs by enterpriseViewModel.financialAuditLogs.collectAsStateWithLifecycle()
+                val currencyRates by enterpriseViewModel.currencyRates.collectAsStateWithLifecycle()
+                val enterpriseFeedback by enterpriseViewModel.feedbackMessage.collectAsStateWithLifecycle()
 
                 // Top Bar reactive states
                 val permissions by topBarViewModel.permissions.collectAsStateWithLifecycle()
@@ -330,6 +367,103 @@ fun BtpAppRoot(application: BtpApplication) {
                 val coroutineScope = rememberCoroutineScope()
                 val context = LocalContext.current
 
+                // Automatic Update Detection (Google Play In-App Updates + GitHub Releases / Custom JSON)
+                var updateCheckState by remember { mutableStateOf<AppUpdateCheckState>(AppUpdateCheckState.Idle) }
+                var activeUpdateDialog by remember { mutableStateOf<Pair<RemoteReleaseInfo, UpdateSource>?>(null) }
+                val appUpdateManager = remember(context) {
+                    runCatching { AppUpdateManagerFactory.create(context.applicationContext) }.getOrNull()
+                }
+                val playUpdateLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartIntentSenderForResult()
+                ) { _ -> }
+
+                DisposableEffect(appUpdateManager) {
+                    val manager = appUpdateManager
+                    if (manager == null) {
+                        onDispose {}
+                    } else {
+                        val listener = InstallStateUpdatedListener { state ->
+                            if (state.installStatus() == InstallStatus.DOWNLOADED) {
+                                updateCheckState = AppUpdateCheckState.PlayReadyToInstall("تم تنزيل التحديث — اضغط لإعادة التشغيل والتثبيت")
+                                coroutineScope.launch {
+                                    val res = snackbarHostState.showSnackbar(
+                                        message = "تم تنزيل التحديث الجديد للتطبيق.",
+                                        actionLabel = "تثبيت",
+                                        duration = SnackbarDuration.Indefinite
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed) {
+                                        runCatching { manager.completeUpdate() }
+                                    }
+                                }
+                            }
+                        }
+                        runCatching { manager.registerListener(listener) }
+                        onDispose {
+                            runCatching { manager.unregisterListener(listener) }
+                        }
+                    }
+                }
+
+                val triggerUpdateCheck: (Boolean) -> Unit = { manual ->
+                    if (manual) updateCheckState = AppUpdateCheckState.Checking
+                    var playHandled = false
+                    appUpdateManager?.appUpdateInfo?.addOnSuccessListener { info ->
+                        if (info.installStatus() == InstallStatus.DOWNLOADED) {
+                            playHandled = true
+                            updateCheckState = AppUpdateCheckState.PlayReadyToInstall("تم تنزيل التحديث — اضغط لإعادة التشغيل والتثبيت")
+                        } else if (
+                            info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE &&
+                            info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE)
+                        ) {
+                            playHandled = true
+                            runCatching {
+                                appUpdateManager.startUpdateFlowForResult(
+                                    info,
+                                    playUpdateLauncher,
+                                    AppUpdateOptions.newBuilder(AppUpdateType.FLEXIBLE).build()
+                                )
+                            }
+                        }
+                    }
+
+                    val feed = preferences.updateFeedUrl
+                    if (feed.isNotBlank()) {
+                        coroutineScope.launch {
+                            val result = AppUpdateHelper.checkRemoteUpdate(
+                                rawFeedUrl = feed,
+                                currentVersionCode = BuildConfig.VERSION_CODE,
+                                currentVersionName = BuildConfig.VERSION_NAME
+                            )
+                            result.onSuccess { release ->
+                                if (release != null) {
+                                    updateCheckState = AppUpdateCheckState.UpdateAvailable(release, UpdateSource.REMOTE_FEED)
+                                    if (manual || release.versionName != preferences.dismissedUpdateVersion) {
+                                        activeUpdateDialog = release to UpdateSource.REMOTE_FEED
+                                    }
+                                } else if (!playHandled) {
+                                    updateCheckState = if (manual) {
+                                        AppUpdateCheckState.UpToDate("v${BuildConfig.VERSION_NAME}")
+                                    } else {
+                                        AppUpdateCheckState.Idle
+                                    }
+                                }
+                            }.onFailure { err ->
+                                if (manual) {
+                                    updateCheckState = AppUpdateCheckState.Error(err.message ?: "تعذر الاتصال بخادم التحديثات.")
+                                }
+                            }
+                        }
+                    } else if (manual && !playHandled) {
+                        updateCheckState = AppUpdateCheckState.Error("أدخل رابط مستودع GitHub أو ملف التحديثات أولاً (أو حدّث عبر Google Play عند النشر).")
+                    }
+                }
+
+                LaunchedEffect(authState.currentUser?.id, preferences.autoCheckUpdates, preferences.updateFeedUrl) {
+                    if (authState.currentUser != null && preferences.autoCheckUpdates) {
+                        triggerUpdateCheck(false)
+                    }
+                }
+
                 LaunchedEffect(authState.currentUser) {
                     topBarViewModel.setActiveUser(authState.currentUser)
                 }
@@ -343,6 +477,14 @@ fun BtpAppRoot(application: BtpApplication) {
                 LaunchedEffect(permissions) {
                     if (navController.sanitizeForPermissions(permissions)) {
                         snackbarHostState.showSnackbar(cs.accessDeniedNavMsg)
+                    }
+                }
+
+                LaunchedEffect(enterpriseFeedback) {
+                    val msg = enterpriseFeedback
+                    if (!msg.isNullOrBlank()) {
+                        snackbarHostState.showSnackbar(msg)
+                        enterpriseViewModel.clearFeedback()
                     }
                 }
 
@@ -406,6 +548,7 @@ fun BtpAppRoot(application: BtpApplication) {
                         showCloudWorkspaceDialog -> showCloudWorkspaceDialog = false
                         activeSheet != ActiveTopBarSheet.NONE -> activeSheet = ActiveTopBarSheet.NONE
                         showExitConfirmDialog -> showExitConfirmDialog = false
+                        activeUpdateDialog?.let { (rel, _) -> if (!rel.isMandatory) activeUpdateDialog = null } != null -> Unit
                         else -> {
                             when (navController.popBack(permissions)) {
                                 is BtpBackOutcome.NavigatedBack -> Unit
@@ -579,7 +722,8 @@ fun BtpAppRoot(application: BtpApplication) {
                                                         onReturnHome = { navController.resetToHome() }
                                                     )
                                                 }
-                                                route.isDetail -> {
+                                                 route.isDetail -> {
+                                                    val actorName = authState.currentUser?.fullName ?: "المدير العام"
                                                     BtpEntityDetailScreen(
                                                         route = route,
                                                         projectsState = projectsState,
@@ -615,7 +759,41 @@ fun BtpAppRoot(application: BtpApplication) {
                                                         onSaveClient = financeViewModel::saveClient,
                                                         onDeleteClient = financeViewModel::deleteClient,
                                                         onSaveSupplier = financeViewModel::saveSupplier,
-                                                        onDeleteSupplier = financeViewModel::deleteSupplier
+                                                        onDeleteSupplier = financeViewModel::deleteSupplier,
+                                                        companyName = preferences.companyName,
+                                                        currentUserFullName = actorName,
+                                                        attendanceLogs = attendanceLogs,
+                                                        workerTransactions = workerTransactions,
+                                                        payrollItems = payrollItems,
+                                                        warehouses = warehouses,
+                                                        maintenanceLogs = maintenanceLogs,
+                                                        equipmentMovements = equipmentMovements,
+                                                        onRecordAttendance = { emp, st, hrs, ot, notes ->
+                                                            enterpriseViewModel.recordAttendance(emp, st, hrs, ot, notes)
+                                                        },
+                                                        onRecordWorkerTransaction = { emp, t, amt, desc, np, ns, rd, rt ->
+                                                            enterpriseViewModel.recordWorkerTransaction(
+                                                                employee = emp,
+                                                                type = t,
+                                                                amount = amt,
+                                                                description = desc,
+                                                                newProjectName = np,
+                                                                newSiteName = ns,
+                                                                approvedBy = actorName,
+                                                                rewardPointsDelta = rd,
+                                                                ratingScore = rt
+                                                            )
+                                                        },
+                                                        onSaveExtendedEquipment = { eq, recordExpense ->
+                                                            enterpriseViewModel.saveEquipmentWithFinance(eq, recordExpense, actorName)
+                                                        },
+                                                        onRecordMaintenance = { mLog ->
+                                                            enterpriseViewModel.recordMaintenance(mLog, actorName)
+                                                        },
+                                                        onRecordMovement = enterpriseViewModel::recordMovement,
+                                                        onFeedback = { msg ->
+                                                            coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                                                        }
                                                     )
                                                 }
                                                 else -> when (route.tab) {
@@ -666,7 +844,13 @@ fun BtpAppRoot(application: BtpApplication) {
                                                         },
                                                         onOpenTaskDetail = { task ->
                                                             openDetail(BtpDestinationTab.PROJECTS, 2, DetailEntityType.TASK, task.id, task.title, 0)
-                                                        }
+                                                        },
+                                                        currentUserFullName = authState.currentUser?.fullName ?: "المدير العام",
+                                                        siteDailyLogs = siteDailyLogs,
+                                                        projectTenders = projectTenders,
+                                                        onSaveSiteDailyLog = enterpriseViewModel::saveSiteDailyLog,
+                                                        onSaveProjectTender = enterpriseViewModel::saveProjectTender,
+                                                        onDeleteProjectTender = enterpriseViewModel::deleteProjectTender
                                                     )
                                                     BtpDestinationTab.RESOURCES -> ResourcesHubScreen(
                                                         uiState = resourcesState,
@@ -698,6 +882,28 @@ fun BtpAppRoot(application: BtpApplication) {
                                                         },
                                                         onOpenMaterialDetail = { mat ->
                                                             openDetail(BtpDestinationTab.RESOURCES, 2, DetailEntityType.MATERIAL, mat.id, mat.name, 0)
+                                                        },
+                                                        companyName = preferences.companyName,
+                                                        currentUserFullName = authState.currentUser?.fullName ?: "المدير العام",
+                                                        projectNames = projectsState.projects.map { it.name },
+                                                        payrollBatches = payrollBatches,
+                                                        payrollItems = payrollItems,
+                                                        payrollPayments = payrollPayments,
+                                                        warehouses = warehouses,
+                                                        maintenanceLogs = maintenanceLogs,
+                                                        equipmentMovements = equipmentMovements,
+                                                        vehicles = vehicles,
+                                                        vehicleTrips = vehicleTrips,
+                                                        onGeneratePayrollBatch = enterpriseViewModel::generatePayrollBatch,
+                                                        onRecordPayrollPayment = enterpriseViewModel::recordPayrollPayment,
+                                                        onUpdatePayrollStatus = enterpriseViewModel::updatePayrollStatus,
+                                                        onSaveWarehouse = enterpriseViewModel::saveWarehouse,
+                                                        onSaveVehicle = enterpriseViewModel::saveVehicle,
+                                                        onRecordVehicleTrip = { trip ->
+                                                            enterpriseViewModel.recordVehicleTrip(trip, authState.currentUser?.fullName ?: "مسؤول النقل")
+                                                        },
+                                                        onFeedback = { msg ->
+                                                            coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                                                         }
                                                     )
                                                     BtpDestinationTab.FINANCE -> FinanceHubScreen(
@@ -743,6 +949,32 @@ fun BtpAppRoot(application: BtpApplication) {
                                                         },
                                                         onOpenSupplierDetail = { supplier ->
                                                             openDetail(BtpDestinationTab.FINANCE, 2, DetailEntityType.SUPPLIER, supplier.id, supplier.name, 1)
+                                                        },
+                                                        companyName = preferences.companyName,
+                                                        currentUserFullName = authState.currentUser?.fullName ?: "المحاسب",
+                                                        financialLedger = financialLedger,
+                                                        financialAuditLogs = financialAuditLogs,
+                                                        currencyRates = currencyRates,
+                                                        onPostManualLedgerEntry = enterpriseViewModel::postManualLedgerEntry,
+                                                        onApproveLedgerEntry = { entry ->
+                                                            enterpriseViewModel.approveLedgerEntry(entry, authState.currentUser?.fullName ?: "المدير العام")
+                                                        },
+                                                        onEditLedgerWithAudit = { entry, t, a, st, reason ->
+                                                            enterpriseViewModel.editLedgerEntryWithAudit(
+                                                                entry = entry,
+                                                                newTitle = t,
+                                                                newAmount = a,
+                                                                newPaymentStatus = st,
+                                                                modifiedBy = authState.currentUser?.fullName ?: "المحاسب",
+                                                                reason = reason
+                                                            )
+                                                        },
+                                                        onAttemptDeleteLedger = { entry ->
+                                                            enterpriseViewModel.attemptDeleteLedger(entry, authState.currentUser?.fullName ?: "المستخدم")
+                                                        },
+                                                        onSaveCurrencyRate = enterpriseViewModel::saveCurrencyRate,
+                                                        onFeedback = { msg ->
+                                                            coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                                                         }
                                                     )
                                                     BtpDestinationTab.REPORTS -> ReportsAndSecurityScreen(
@@ -770,7 +1002,42 @@ fun BtpAppRoot(application: BtpApplication) {
                                                         onUpdateCloudMemberRole = authViewModel::updateCloudMemberRole,
                                                         permissions = permissions,
                                                         reportsListState = reportsListState,
-                                                        securityListState = securityListState
+                                                        securityListState = securityListState,
+                                                        projects = projectsState.projects,
+                                                        equipment = resourcesState.equipment,
+                                                        maintenanceLogs = maintenanceLogs,
+                                                        vehicles = vehicles,
+                                                        payrollBatches = payrollBatches,
+                                                        suppliers = financeState.suppliers,
+                                                        ledger = financialLedger,
+                                                        onCreateJsonBackup = { onDone ->
+                                                            enterpriseViewModel.createJsonBackup(context, onDone)
+                                                        },
+                                                        onRestoreJsonBackup = enterpriseViewModel::restoreJsonBackup,
+                                                        onFeedback = { msg ->
+                                                            coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                                                        },
+                                                        updateCheckState = updateCheckState,
+                                                        onToggleAutoCheckUpdates = authViewModel::setAutoCheckUpdates,
+                                                        onSaveUpdateFeedUrl = { url ->
+                                                            authViewModel.setUpdateFeedUrl(url)
+                                                            coroutineScope.launch {
+                                                                snackbarHostState.showSnackbar("تم حفظ مصدر التحديثات")
+                                                            }
+                                                        },
+                                                        onCheckUpdatesNow = { triggerUpdateCheck(true) },
+                                                        onInstallUpdate = { release, source ->
+                                                            if (source == UpdateSource.GOOGLE_PLAY) {
+                                                                triggerUpdateCheck(true)
+                                                            } else if (!AppUpdateHelper.openUpdateUrl(context, release.downloadUrl)) {
+                                                                coroutineScope.launch {
+                                                                    snackbarHostState.showSnackbar("تعذر فتح رابط التحديث")
+                                                                }
+                                                            }
+                                                        },
+                                                        onCompletePlayUpdate = {
+                                                            runCatching { appUpdateManager?.completeUpdate() }
+                                                        }
                                                     )
                                                 }
                                             }
@@ -1057,6 +1324,26 @@ fun BtpAppRoot(application: BtpApplication) {
                                 (context as? Activity)?.finish()
                             },
                             onStayInApp = { showExitConfirmDialog = false }
+                        )
+                    }
+                    activeUpdateDialog?.let { (release, source) ->
+                        AppUpdateAvailableDialog(
+                            release = release,
+                            source = source,
+                            onInstallUpdate = {
+                                activeUpdateDialog = null
+                                if (source == UpdateSource.GOOGLE_PLAY) {
+                                    triggerUpdateCheck(true)
+                                } else if (!AppUpdateHelper.openUpdateUrl(context, release.downloadUrl)) {
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar("تعذر فتح رابط التحديث")
+                                    }
+                                }
+                            },
+                            onDismiss = {
+                                authViewModel.dismissUpdateVersion(release.versionName)
+                                activeUpdateDialog = null
+                            }
                         )
                     }
                 }

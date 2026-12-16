@@ -26,6 +26,11 @@ class BtpViewModelFactory(private val app: BtpApplication) : ViewModelProvider.F
             modelClass.isAssignableFrom(FinanceViewModel::class.java) -> FinanceViewModel(repo) as T
             modelClass.isAssignableFrom(ReportsViewModel::class.java) -> ReportsViewModel(repo) as T
             modelClass.isAssignableFrom(TopBarCenterViewModel::class.java) -> TopBarCenterViewModel(repo, syncCoordinator) as T
+            modelClass.isAssignableFrom(EnterpriseViewModel::class.java) -> EnterpriseViewModel(
+                repo,
+                app.container.extendedRepository,
+                app.container.database
+            ) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }

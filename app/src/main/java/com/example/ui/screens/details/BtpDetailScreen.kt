@@ -69,28 +69,38 @@ import com.example.core.util.Formatters
 import com.example.data.local.entity.ClientEntity
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.EquipmentEntity
+import com.example.data.local.entity.EquipmentMaintenanceLogEntity
+import com.example.data.local.entity.EquipmentMovementEntity
 import com.example.data.local.entity.ExpenseEntity
 import com.example.data.local.entity.InvoiceEntity
 import com.example.data.local.entity.MaterialEntity
+import com.example.data.local.entity.PayrollWorkerItemEntity
 import com.example.data.local.entity.ProjectEntity
 import com.example.data.local.entity.ScheduleTaskEntity
 import com.example.data.local.entity.SiteEntity
 import com.example.data.local.entity.SupplierEntity
+import com.example.data.local.entity.WarehouseEntity
+import com.example.data.local.entity.WorkerAttendanceLogEntity
+import com.example.data.local.entity.WorkerTransactionEntity
 import com.example.ui.components.BtpUnifiedModuleIcon
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.ProgressRing
 import com.example.ui.components.StatusChip
 import com.example.ui.screens.finance.ClientFormDialog
 import com.example.ui.screens.finance.ExpenseFormDialog
+import com.example.ui.screens.finance.InvoiceDocumentExportRow
 import com.example.ui.screens.finance.InvoiceFormDialog
 import com.example.ui.screens.finance.RecordPaymentDialog
 import com.example.ui.screens.finance.SupplierFormDialog
 import com.example.ui.screens.projects.ProjectFormDialog
+import com.example.ui.screens.projects.ProjectProfitLossCard
 import com.example.ui.screens.projects.ScheduleTaskFormDialog
 import com.example.ui.screens.projects.SiteFormDialog
 import com.example.ui.screens.resources.EmployeeFormDialog
 import com.example.ui.screens.resources.EquipmentFormDialog
+import com.example.ui.screens.resources.EquipmentProfileDetailSection
 import com.example.ui.screens.resources.MaterialFormDialog
+import com.example.ui.screens.resources.WorkerProfileDetailSection
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.NavyContainer
 import com.example.ui.theme.NavyPrimary
@@ -136,7 +146,22 @@ fun BtpEntityDetailScreen(
     onSaveClient: (ClientEntity) -> Unit,
     onDeleteClient: (ClientEntity) -> Unit,
     onSaveSupplier: (SupplierEntity) -> Unit,
-    onDeleteSupplier: (SupplierEntity) -> Unit
+    onDeleteSupplier: (SupplierEntity) -> Unit,
+    // Enterprise Worker/Equipment/Project/Invoice extensions
+    companyName: String = "شركة البنيان",
+    currentUserFullName: String = "المدير العام",
+    attendanceLogs: List<WorkerAttendanceLogEntity> = emptyList(),
+    workerTransactions: List<WorkerTransactionEntity> = emptyList(),
+    payrollItems: List<PayrollWorkerItemEntity> = emptyList(),
+    warehouses: List<WarehouseEntity> = emptyList(),
+    maintenanceLogs: List<EquipmentMaintenanceLogEntity> = emptyList(),
+    equipmentMovements: List<EquipmentMovementEntity> = emptyList(),
+    onRecordAttendance: (EmployeeEntity, status: String, hours: Double, overtime: Double, notes: String) -> Unit = { _, _, _, _, _ -> },
+    onRecordWorkerTransaction: (EmployeeEntity, type: String, amount: Double, desc: String, newProj: String, newSite: String, rewardDelta: Int, rating: Double) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onSaveExtendedEquipment: (EquipmentEntity, recordPurchaseExpense: Boolean) -> Unit = { _, _ -> },
+    onRecordMaintenance: (EquipmentMaintenanceLogEntity) -> Unit = {},
+    onRecordMovement: (EquipmentMovementEntity) -> Unit = {},
+    onFeedback: (String) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val detailId = route.detailId ?: return
@@ -204,6 +229,17 @@ fun BtpEntityDetailScreen(
                 if (project.description.isNotBlank()) {
                     DetailNoteCard(title = strings.projectDesc, body = project.description)
                 }
+
+                ProjectProfitLossCard(
+                    project = project,
+                    currency = currency,
+                    companyName = companyName,
+                    employees = resourcesState.employees,
+                    equipment = resourcesState.equipment,
+                    expenses = financeState.expenses,
+                    invoices = financeState.invoices,
+                    onFeedback = onFeedback
+                )
 
                 DetailActionsFooter(
                     cs = cs,
@@ -381,6 +417,21 @@ fun BtpEntityDetailScreen(
                         strings.hireDateLabel to employee.hireDate
                     )
                 )
+                WorkerProfileDetailSection(
+                    employee = employee,
+                    currency = currency,
+                    companyName = companyName,
+                    projectNames = projectNames,
+                    attendanceLogs = attendanceLogs.filter { it.employeeId == employee.id },
+                    transactions = workerTransactions.filter { it.employeeId == employee.id },
+                    payrollHistory = payrollItems.filter { it.employeeId == employee.id },
+                    permissions = permissions,
+                    currentUserFullName = currentUserFullName,
+                    onUpdateEmployee = onSaveEmployee,
+                    onRecordAttendance = { st, h, ot, n -> onRecordAttendance(employee, st, h, ot, n) },
+                    onRecordTransaction = { t, amt, d, np, ns, rd, rt -> onRecordWorkerTransaction(employee, t, amt, d, np, ns, rd, rt) },
+                    onFeedback = onFeedback
+                )
                 DetailActionsFooter(
                     cs = cs,
                     canEdit = permissions.canAddEmployee,
@@ -439,6 +490,21 @@ fun BtpEntityDetailScreen(
                         strings.nextMaintenanceLabel to eq.nextMaintenanceDate,
                         strings.hourlyCostLabel to Formatters.formatMoney(eq.hourlyCost, currency)
                     )
+                )
+                EquipmentProfileDetailSection(
+                    equipment = eq,
+                    currency = currency,
+                    companyName = companyName,
+                    projectNames = projectNames,
+                    warehouses = warehouses,
+                    maintenanceLogs = maintenanceLogs.filter { it.equipmentId == eq.id },
+                    movements = equipmentMovements.filter { it.equipmentId == eq.id },
+                    permissions = permissions,
+                    currentUserFullName = currentUserFullName,
+                    onSaveExtendedEquipment = onSaveExtendedEquipment,
+                    onRecordMaintenance = onRecordMaintenance,
+                    onRecordMovement = onRecordMovement,
+                    onFeedback = onFeedback
                 )
                 DetailActionsFooter(
                     cs = cs,
@@ -638,6 +704,12 @@ fun BtpEntityDetailScreen(
                         strings.issueDateLabel to inv.issueDate,
                         strings.dueDateLabel to inv.dueDate
                     )
+                )
+                InvoiceDocumentExportRow(
+                    invoice = inv,
+                    companyName = companyName,
+                    currency = currency,
+                    onFeedback = onFeedback
                 )
                 DetailActionsFooter(
                     cs = cs,

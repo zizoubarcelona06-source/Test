@@ -123,7 +123,12 @@ fun ProjectFormDialog(
                                 endDate = endDate,
                                 progressPercent = progress.toInt(),
                                 status = status,
-                                description = description.trim()
+                                description = description.trim(),
+                                companyId = initial?.companyId ?: com.example.data.local.entity.DEFAULT_COMPANY_ID,
+                                contractValue = initial?.contractValue ?: (budgetText.toDoubleOrNull() ?: 0.0),
+                                managerName = initial?.managerName ?: "",
+                                revenueAmount = initial?.revenueAmount ?: 0.0,
+                                sectorTag = initial?.sectorTag ?: ""
                             )
                         )
                     }
@@ -224,7 +229,8 @@ fun SiteFormDialog(
                                 workerCount = workerCount.toIntOrNull() ?: 0,
                                 safetyStatus = safetyStatus,
                                 status = status,
-                                dailyNote = dailyNote.trim()
+                                dailyNote = dailyNote.trim(),
+                                companyId = initial?.companyId ?: com.example.data.local.entity.DEFAULT_COMPANY_ID
                             )
                         )
                     }
@@ -308,7 +314,9 @@ fun ScheduleTaskFormDialog(
                                 dueDate = dueDate,
                                 priority = priority,
                                 isCompleted = initial?.isCompleted ?: false,
-                                progress = initial?.progress ?: 0
+                                progress = initial?.progress ?: 0,
+                                assignedToUserId = initial?.assignedToUserId,
+                                companyId = initial?.companyId ?: com.example.data.local.entity.DEFAULT_COMPANY_ID
                             )
                         )
                     }

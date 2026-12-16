@@ -46,9 +46,39 @@ import com.example.data.local.entity.ProjectEntity
 import com.example.data.local.entity.ScheduleTaskEntity
 import com.example.data.local.entity.SiteEntity
 import com.example.data.local.entity.SupplierEntity
+import com.example.data.local.dao.CurrencyRateDao
+import com.example.data.local.dao.EquipmentMaintenanceDao
+import com.example.data.local.dao.EquipmentMovementDao
+import com.example.data.local.dao.FinancialAuditLogDao
+import com.example.data.local.dao.FinancialLedgerDao
+import com.example.data.local.dao.PayrollBatchDao
+import com.example.data.local.dao.PayrollPaymentDao
+import com.example.data.local.dao.PayrollWorkerItemDao
+import com.example.data.local.dao.ProjectTenderDao
+import com.example.data.local.dao.SiteDailyLogDao
+import com.example.data.local.dao.VehicleDao
+import com.example.data.local.dao.VehicleTripLogDao
+import com.example.data.local.dao.WarehouseDao
+import com.example.data.local.dao.WorkerAttendanceDao
+import com.example.data.local.dao.WorkerTransactionDao
+import com.example.data.local.entity.CurrencyRateEntity
+import com.example.data.local.entity.EquipmentMaintenanceLogEntity
+import com.example.data.local.entity.EquipmentMovementEntity
+import com.example.data.local.entity.FinancialAuditLogEntity
+import com.example.data.local.entity.FinancialLedgerEntity
+import com.example.data.local.entity.PayrollBatchEntity
+import com.example.data.local.entity.PayrollPaymentEntity
+import com.example.data.local.entity.PayrollWorkerItemEntity
+import com.example.data.local.entity.ProjectTenderEntity
+import com.example.data.local.entity.SiteDailyLogEntity
 import com.example.data.local.entity.SyncOutboxEntity
 import com.example.data.local.entity.UserAccountEntity
 import com.example.data.local.entity.UserSessionDeviceEntity
+import com.example.data.local.entity.VehicleEntity
+import com.example.data.local.entity.VehicleTripLogEntity
+import com.example.data.local.entity.WarehouseEntity
+import com.example.data.local.entity.WorkerAttendanceLogEntity
+import com.example.data.local.entity.WorkerTransactionEntity
 
 @Database(
     entities = [
@@ -72,9 +102,24 @@ import com.example.data.local.entity.UserSessionDeviceEntity
         UserSessionDeviceEntity::class,
         EquipmentFaultEntity::class,
         SyncOutboxEntity::class,
-        CloudSyncMapEntity::class
+        CloudSyncMapEntity::class,
+        WorkerAttendanceLogEntity::class,
+        WorkerTransactionEntity::class,
+        PayrollBatchEntity::class,
+        PayrollWorkerItemEntity::class,
+        PayrollPaymentEntity::class,
+        EquipmentMaintenanceLogEntity::class,
+        WarehouseEntity::class,
+        EquipmentMovementEntity::class,
+        VehicleEntity::class,
+        VehicleTripLogEntity::class,
+        SiteDailyLogEntity::class,
+        ProjectTenderEntity::class,
+        FinancialLedgerEntity::class,
+        FinancialAuditLogEntity::class,
+        CurrencyRateEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class BtpDatabase : RoomDatabase() {
@@ -99,6 +144,21 @@ abstract class BtpDatabase : RoomDatabase() {
     abstract fun equipmentFaultDao(): EquipmentFaultDao
     abstract fun syncOutboxDao(): SyncOutboxDao
     abstract fun cloudSyncMapDao(): CloudSyncMapDao
+    abstract fun workerAttendanceDao(): WorkerAttendanceDao
+    abstract fun workerTransactionDao(): WorkerTransactionDao
+    abstract fun payrollBatchDao(): PayrollBatchDao
+    abstract fun payrollWorkerItemDao(): PayrollWorkerItemDao
+    abstract fun payrollPaymentDao(): PayrollPaymentDao
+    abstract fun equipmentMaintenanceDao(): EquipmentMaintenanceDao
+    abstract fun warehouseDao(): WarehouseDao
+    abstract fun equipmentMovementDao(): EquipmentMovementDao
+    abstract fun vehicleDao(): VehicleDao
+    abstract fun vehicleTripLogDao(): VehicleTripLogDao
+    abstract fun siteDailyLogDao(): SiteDailyLogDao
+    abstract fun projectTenderDao(): ProjectTenderDao
+    abstract fun financialLedgerDao(): FinancialLedgerDao
+    abstract fun financialAuditLogDao(): FinancialAuditLogDao
+    abstract fun currencyRateDao(): CurrencyRateDao
 
     companion object {
         @Volatile
@@ -282,6 +342,371 @@ abstract class BtpDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Extend existing tables safely without data loss
+                db.execSQL("ALTER TABLE projects ADD COLUMN contractValue REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE projects ADD COLUMN managerName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE projects ADD COLUMN revenueAmount REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE projects ADD COLUMN sectorTag TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL("ALTER TABLE employees ADD COLUMN photoUri TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE employees ADD COLUMN specialty TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE employees ADD COLUMN experienceYears INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE employees ADD COLUMN qualifications TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE employees ADD COLUMN wageType TEXT NOT NULL DEFAULT 'يومي'")
+                db.execSQL("ALTER TABLE employees ADD COLUMN hourlyRate REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE employees ADD COLUMN monthlySalary REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE employees ADD COLUMN workedDays INTEGER NOT NULL DEFAULT 22")
+                db.execSQL("ALTER TABLE employees ADD COLUMN workedHours REAL NOT NULL DEFAULT 176.0")
+                db.execSQL("ALTER TABLE employees ADD COLUMN lateDays INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE employees ADD COLUMN absentDays INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE employees ADD COLUMN advancesTotal REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE employees ADD COLUMN bonusesTotal REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE employees ADD COLUMN deductionsTotal REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE employees ADD COLUMN debtsBalance REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE employees ADD COLUMN performanceRating REAL NOT NULL DEFAULT 4.5")
+                db.execSQL("ALTER TABLE employees ADD COLUMN disciplineScore INTEGER NOT NULL DEFAULT 95")
+                db.execSQL("ALTER TABLE employees ADD COLUMN rewardPoints INTEGER NOT NULL DEFAULT 100")
+                db.execSQL("ALTER TABLE employees ADD COLUMN assignedProjectName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE employees ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL("ALTER TABLE equipment ADD COLUMN manufacturer TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN model TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN purchaseDate TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN purchasePrice REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN currency TEXT NOT NULL DEFAULT 'د.ج'")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN supplierName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN currentLocation TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN assignedProjectName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN custodianName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN operatingHours REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN fuelConsumptionLiters REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN operatingCost REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN maintenanceCost REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN lifespanYears INTEGER NOT NULL DEFAULT 10")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN estimatedValue REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN storageState TEXT NOT NULL DEFAULT 'في المشروع'")
+                db.execSQL("ALTER TABLE equipment ADD COLUMN warehouseId INTEGER")
+
+                db.execSQL("ALTER TABLE expenses ADD COLUMN currency TEXT NOT NULL DEFAULT 'د.ج'")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN exchangeRate REAL NOT NULL DEFAULT 1.0")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN baseAmount REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN department TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN beneficiary TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN recordedBy TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN status TEXT NOT NULL DEFAULT 'مصادق'")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN ledgerEntryId INTEGER")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN sourceRefKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE expenses SET baseAmount = amount WHERE baseAmount = 0.0")
+
+                db.execSQL("ALTER TABLE invoices ADD COLUMN currency TEXT NOT NULL DEFAULT 'د.ج'")
+                db.execSQL("ALTER TABLE invoices ADD COLUMN exchangeRate REAL NOT NULL DEFAULT 1.0")
+                db.execSQL("ALTER TABLE invoices ADD COLUMN baseAmount REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE invoices ADD COLUMN taxAmount REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE invoices ADD COLUMN approvedBy TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE invoices ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE invoices SET baseAmount = totalAmount WHERE baseAmount = 0.0")
+
+                // Create new tables
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS attendance_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        employeeId INTEGER NOT NULL,
+                        employeeName TEXT NOT NULL,
+                        date TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        hoursWorked REAL NOT NULL,
+                        overtimeHours REAL NOT NULL,
+                        siteName TEXT NOT NULL,
+                        projectName TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS worker_transactions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        employeeId INTEGER NOT NULL,
+                        employeeName TEXT NOT NULL,
+                        type TEXT NOT NULL,
+                        amount REAL NOT NULL,
+                        currency TEXT NOT NULL,
+                        date TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        projectName TEXT NOT NULL,
+                        siteName TEXT NOT NULL,
+                        approvedBy TEXT NOT NULL,
+                        rewardPointsDelta INTEGER NOT NULL,
+                        ratingScore REAL NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS payroll_batches (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        operationNumber TEXT NOT NULL,
+                        periodLabel TEXT NOT NULL,
+                        projectName TEXT NOT NULL,
+                        workersCount INTEGER NOT NULL,
+                        totalGrossWages REAL NOT NULL,
+                        totalAdvancesDeducted REAL NOT NULL,
+                        totalDeductions REAL NOT NULL,
+                        totalBonuses REAL NOT NULL,
+                        netPayable REAL NOT NULL,
+                        paidAmount REAL NOT NULL,
+                        currency TEXT NOT NULL,
+                        dueDate TEXT NOT NULL,
+                        approvedBy TEXT NOT NULL,
+                        approvedAt INTEGER,
+                        status TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        ledgerLinked INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS payroll_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        batchId INTEGER NOT NULL,
+                        employeeId INTEGER NOT NULL,
+                        employeeName TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        wageType TEXT NOT NULL,
+                        baseRate REAL NOT NULL,
+                        workedDays INTEGER NOT NULL,
+                        workedHours REAL NOT NULL,
+                        grossWage REAL NOT NULL,
+                        advancesDeducted REAL NOT NULL,
+                        deductionsAmount REAL NOT NULL,
+                        bonusesAmount REAL NOT NULL,
+                        netDue REAL NOT NULL,
+                        paidAmount REAL NOT NULL,
+                        status TEXT NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS payroll_payments (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        batchId INTEGER NOT NULL,
+                        operationNumber TEXT NOT NULL,
+                        amount REAL NOT NULL,
+                        currency TEXT NOT NULL,
+                        paymentMethod TEXT NOT NULL,
+                        referenceNumber TEXT NOT NULL,
+                        paymentDate TEXT NOT NULL,
+                        paidBy TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS equipment_maintenance_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        equipmentId INTEGER NOT NULL,
+                        equipmentName TEXT NOT NULL,
+                        maintenanceType TEXT NOT NULL,
+                        faultDescription TEXT NOT NULL,
+                        sparePartsUsed TEXT NOT NULL,
+                        repairCost REAL NOT NULL,
+                        currency TEXT NOT NULL,
+                        technicianOrWorkshop TEXT NOT NULL,
+                        entryDate TEXT NOT NULL,
+                        exitDate TEXT NOT NULL,
+                        nextScheduledDate TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS warehouses (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        type TEXT NOT NULL,
+                        location TEXT NOT NULL,
+                        managerName TEXT NOT NULL,
+                        capacityNote TEXT NOT NULL,
+                        isActive INTEGER NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS equipment_movements (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        equipmentId INTEGER NOT NULL,
+                        equipmentName TEXT NOT NULL,
+                        movementType TEXT NOT NULL,
+                        fromLocation TEXT NOT NULL,
+                        toLocation TEXT NOT NULL,
+                        projectName TEXT NOT NULL,
+                        custodianName TEXT NOT NULL,
+                        movementDate TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS vehicles (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        plateNumber TEXT NOT NULL,
+                        vehicleType TEXT NOT NULL,
+                        brandModel TEXT NOT NULL,
+                        driverName TEXT NOT NULL,
+                        assignedProjectName TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        purchaseCost REAL NOT NULL,
+                        insuranceCost REAL NOT NULL,
+                        insuranceExpiry TEXT NOT NULL,
+                        fuelCostTotal REAL NOT NULL,
+                        maintenanceCostTotal REAL NOT NULL,
+                        repairCostTotal REAL NOT NULL,
+                        sparePartsCostTotal REAL NOT NULL,
+                        odometerKm REAL NOT NULL,
+                        currency TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS vehicle_trip_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        vehicleId INTEGER NOT NULL,
+                        vehicleName TEXT NOT NULL,
+                        date TEXT NOT NULL,
+                        origin TEXT NOT NULL,
+                        destination TEXT NOT NULL,
+                        projectName TEXT NOT NULL,
+                        driverName TEXT NOT NULL,
+                        distanceKm REAL NOT NULL,
+                        fuelCost REAL NOT NULL,
+                        tripExpense REAL NOT NULL,
+                        tripRevenueOrCost REAL NOT NULL,
+                        currency TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS site_daily_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        siteId INTEGER,
+                        siteName TEXT NOT NULL,
+                        projectName TEXT NOT NULL,
+                        date TEXT NOT NULL,
+                        weather TEXT NOT NULL,
+                        workersPresent INTEGER NOT NULL,
+                        progressPercent INTEGER NOT NULL,
+                        summary TEXT NOT NULL,
+                        photoUri TEXT NOT NULL,
+                        authorName TEXT NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS project_tenders (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        tenderNumber TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        clientName TEXT NOT NULL,
+                        offeredPrice REAL NOT NULL,
+                        estimatedCost REAL NOT NULL,
+                        currency TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        submissionDate TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS financial_ledger (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        operationNumber TEXT NOT NULL,
+                        operationType TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        amount REAL NOT NULL,
+                        currency TEXT NOT NULL,
+                        exchangeRate REAL NOT NULL,
+                        baseAmount REAL NOT NULL,
+                        projectName TEXT NOT NULL,
+                        department TEXT NOT NULL,
+                        beneficiaryOrSupplier TEXT NOT NULL,
+                        recordedBy TEXT NOT NULL,
+                        approvedBy TEXT NOT NULL,
+                        date TEXT NOT NULL,
+                        paymentMethod TEXT NOT NULL,
+                        paymentStatus TEXT NOT NULL,
+                        documentRef TEXT NOT NULL,
+                        isApproved INTEGER NOT NULL,
+                        sourceKey TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS financial_audit_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        ledgerId INTEGER NOT NULL,
+                        operationNumber TEXT NOT NULL,
+                        actionType TEXT NOT NULL,
+                        modifiedBy TEXT NOT NULL,
+                        modifiedAt INTEGER NOT NULL,
+                        reason TEXT NOT NULL,
+                        previousSummary TEXT NOT NULL,
+                        newSummary TEXT NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS currency_rates (
+                        code TEXT NOT NULL,
+                        nameAr TEXT NOT NULL,
+                        symbol TEXT NOT NULL,
+                        rateToDzd REAL NOT NULL,
+                        source TEXT NOT NULL,
+                        updatedAt TEXT NOT NULL,
+                        PRIMARY KEY(code)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): BtpDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -289,7 +714,7 @@ abstract class BtpDatabase : RoomDatabase() {
                     BtpDatabase::class.java,
                     "btp_manager_offline.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                 INSTANCE = instance
                 instance

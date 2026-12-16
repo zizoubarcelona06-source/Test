@@ -537,4 +537,23 @@ class AuthViewModel(
             _uiState.update { it.copy(statusMessage = "MSG_DEMO_RESTORED") }
         }
     }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            sessionManager.setAutoCheckUpdates(enabled)
+        }
+    }
+
+    fun setUpdateFeedUrl(rawUrl: String) {
+        viewModelScope.launch {
+            sessionManager.setUpdateFeedUrl(rawUrl)
+            _uiState.update { it.copy(statusMessage = "MSG_COMPANY_SAVED") }
+        }
+    }
+
+    fun dismissUpdateVersion(versionName: String) {
+        viewModelScope.launch {
+            sessionManager.dismissUpdateVersion(versionName)
+        }
+    }
 }

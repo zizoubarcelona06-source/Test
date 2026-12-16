@@ -120,7 +120,28 @@ fun EmployeeFormDialog(
                                 assignedSiteName = siteName.ifBlank { "-" },
                                 attendanceStatus = attendance,
                                 hireDate = hireDate,
-                                isActive = true
+                                isActive = initial?.isActive ?: true,
+                                companyId = initial?.companyId ?: com.example.data.local.entity.DEFAULT_COMPANY_ID,
+                                photoUri = initial?.photoUri ?: "",
+                                specialty = initial?.specialty ?: "",
+                                experienceYears = initial?.experienceYears ?: 0,
+                                qualifications = initial?.qualifications ?: "",
+                                wageType = initial?.wageType ?: "يومي",
+                                hourlyRate = initial?.hourlyRate ?: 0.0,
+                                monthlySalary = initial?.monthlySalary ?: 0.0,
+                                workedDays = initial?.workedDays ?: 22,
+                                workedHours = initial?.workedHours ?: 176.0,
+                                lateDays = initial?.lateDays ?: 0,
+                                absentDays = initial?.absentDays ?: 0,
+                                advancesTotal = initial?.advancesTotal ?: 0.0,
+                                bonusesTotal = initial?.bonusesTotal ?: 0.0,
+                                deductionsTotal = initial?.deductionsTotal ?: 0.0,
+                                debtsBalance = initial?.debtsBalance ?: 0.0,
+                                performanceRating = initial?.performanceRating ?: 4.5,
+                                disciplineScore = initial?.disciplineScore ?: 95,
+                                rewardPoints = initial?.rewardPoints ?: 100,
+                                assignedProjectName = initial?.assignedProjectName ?: "",
+                                notes = initial?.notes ?: ""
                             )
                         )
                     }
@@ -307,7 +328,24 @@ fun EquipmentFormDialog(
                                 assignedSiteName = siteName.ifBlank { "-" },
                                 nextMaintenanceDate = nextMaint,
                                 hourlyCost = hourlyCost.toDoubleOrNull() ?: 0.0,
-                                imageUri = imageUri
+                                imageUri = imageUri,
+                                manufacturer = initial?.manufacturer ?: "",
+                                model = initial?.model ?: "",
+                                purchaseDate = initial?.purchaseDate ?: "",
+                                purchasePrice = initial?.purchasePrice ?: 0.0,
+                                currency = initial?.currency ?: "د.ج",
+                                supplierName = initial?.supplierName ?: "",
+                                currentLocation = initial?.currentLocation ?: siteName.ifBlank { "-" },
+                                assignedProjectName = initial?.assignedProjectName ?: "",
+                                custodianName = initial?.custodianName ?: "",
+                                operatingHours = initial?.operatingHours ?: 0.0,
+                                fuelConsumptionLiters = initial?.fuelConsumptionLiters ?: 0.0,
+                                operatingCost = initial?.operatingCost ?: 0.0,
+                                maintenanceCost = initial?.maintenanceCost ?: 0.0,
+                                lifespanYears = initial?.lifespanYears ?: 10,
+                                estimatedValue = initial?.estimatedValue ?: 0.0,
+                                storageState = initial?.storageState ?: "في المشروع",
+                                warehouseId = initial?.warehouseId
                             )
                         )
                     }
@@ -380,7 +418,8 @@ fun MaterialFormDialog(
                                 minThreshold = threshold.toDoubleOrNull() ?: 0.0,
                                 unitPrice = unitPrice.toDoubleOrNull() ?: 0.0,
                                 supplierName = supplier.ifBlank { "-" },
-                                warehouseLocation = warehouse.ifBlank { "-" }
+                                warehouseLocation = warehouse.ifBlank { "-" },
+                                companyId = initial?.companyId ?: com.example.data.local.entity.DEFAULT_COMPANY_ID
                             )
                         )
                     }

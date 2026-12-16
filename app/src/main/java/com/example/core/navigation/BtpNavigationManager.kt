@@ -273,16 +273,24 @@ fun routeShortLabel(
         BtpDestinationTab.PROJECTS -> when (route.subTab) {
             1 -> sectorProfile.moduleTitles.getOrNull(1)?.title ?: strings.tabSites
             2 -> sectorProfile.moduleTitles.getOrNull(2)?.title ?: strings.tabSchedules
+            3 -> "المتابعة اليومية"
+            4 -> "الجدول Gantt"
+            5 -> "الصفقات والعروض"
             else -> sectorProfile.moduleTitles.getOrNull(0)?.title ?: strings.tabProjects
         }
         BtpDestinationTab.RESOURCES -> when (route.subTab) {
             1 -> sectorProfile.moduleTitles.getOrNull(4)?.title ?: strings.tabEquipment
             2 -> sectorProfile.moduleTitles.getOrNull(8)?.title ?: strings.tabMaterials
+            3 -> "الأجور والمستحقات"
+            4 -> "الورشات والمخازن"
+            5 -> "النقل والمركبات"
             else -> sectorProfile.moduleTitles.getOrNull(11)?.title ?: strings.tabEmployees
         }
         BtpDestinationTab.FINANCE -> when (route.subTab) {
             1 -> sectorProfile.moduleTitles.getOrNull(6)?.title ?: strings.tabInvoices
             2 -> if (route.partnerTypeTab == 0) strings.clientsLabel else strings.suppliersLabel
+            3 -> "السجل المالي الذكي"
+            4 -> "العملات والصرف"
             else -> sectorProfile.moduleTitles.getOrNull(10)?.title ?: strings.tabExpenses
         }
         BtpDestinationTab.REPORTS -> when (route.subTab) {
