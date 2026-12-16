@@ -8,11 +8,12 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -35,8 +36,17 @@ class GoogleAuthManager(private val appContext: Context) {
 
     private val credentialManager by lazy { CredentialManager.create(appContext) }
 
+    private fun safeAuth(): FirebaseAuth? = try {
+        val ready = FirebaseApp.getApps(appContext).isNotEmpty() ||
+            FirebaseApp.initializeApp(appContext) != null
+        if (ready) Firebase.auth else null
+    } catch (e: Throwable) {
+        Log.w(TAG, "FirebaseAuth unavailable (missing google-services.json)", e)
+        null
+    }
+
     val currentFirebaseUser: FirebaseUser?
-        get() = Firebase.auth.currentUser
+        get() = safeAuth()?.currentUser
 
     private fun resolveWebClientId(): String {
         val resId = appContext.resources.getIdentifier(
@@ -49,6 +59,9 @@ class GoogleAuthManager(private val appContext: Context) {
 
     suspend fun signInWithGoogle(activityContext: Context): GoogleSignInOutcome {
         return try {
+            if (safeAuth() == null) {
+                return GoogleSignInOutcome.Error("Missing Firebase configuration (google-services.json)")
+            }
             val webClientId = resolveWebClientId()
             if (webClientId.isBlank()) {
                 return GoogleSignInOutcome.Error("Missing Firebase configuration (google-services.json)")
@@ -73,10 +86,14 @@ class GoogleAuthManager(private val appContext: Context) {
     }
 
     suspend fun attemptAutoSignIn(activityContext: Context): GoogleSignInOutcome {
-        if (Firebase.auth.currentUser != null) {
-            return GoogleSignInOutcome.Success(Firebase.auth.currentUser!!)
+        val existingUser = safeAuth()?.currentUser
+        if (existingUser != null) {
+            return GoogleSignInOutcome.Success(existingUser)
         }
         return try {
+            if (safeAuth() == null) {
+                return GoogleSignInOutcome.NoSavedCredential
+            }
             val webClientId = resolveWebClientId()
             if (webClientId.isBlank()) {
                 return GoogleSignInOutcome.NoSavedCredential
@@ -106,12 +123,14 @@ class GoogleAuthManager(private val appContext: Context) {
     }
 
     private suspend fun exchangeGoogleCredential(credential: androidx.credentials.Credential): GoogleSignInOutcome {
+        val firebaseAuth = safeAuth()
+            ?: return GoogleSignInOutcome.Error("Missing Firebase configuration (google-services.json)")
         if (credential is CustomCredential &&
             credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
         ) {
             val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
             val firebaseCred = GoogleAuthProvider.getCredential(googleIdTokenCredential.idToken, null)
-            val authResult = Firebase.auth.signInWithCredential(firebaseCred).await()
+            val authResult = firebaseAuth.signInWithCredential(firebaseCred).await()
             val user = authResult.user
                 ?: return GoogleSignInOutcome.Error("Firebase user was null after sign-in")
             return GoogleSignInOutcome.Success(user)
@@ -127,7 +146,7 @@ class GoogleAuthManager(private val appContext: Context) {
                 Log.w(TAG, "Error stopping cloud sync during sign-out", e)
             }
             try {
-                Firebase.auth.signOut()
+                safeAuth()?.signOut()
             } catch (e: Exception) {
                 Log.w(TAG, "Firebase signOut warning", e)
             }

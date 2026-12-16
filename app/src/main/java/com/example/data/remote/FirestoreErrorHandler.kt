@@ -21,9 +21,9 @@ object FirestoreErrorHandler {
         error: Exception,
         operationType: OperationType,
         path: String?,
-        auth: FirebaseAuth
+        auth: FirebaseAuth?
     ): String {
-        val currentUser = auth.currentUser
+        val currentUser = auth?.currentUser
         val providerArray = JSONArray()
         currentUser?.providerData?.forEach { profile ->
             providerArray.put(

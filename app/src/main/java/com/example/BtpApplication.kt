@@ -8,6 +8,8 @@ import com.example.data.local.BtpDatabase
 import com.example.data.remote.CloudSyncRepository
 import com.example.data.repository.BtpRepository
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -16,8 +18,55 @@ class AppContainer(application: Application) {
 
     val sessionManager: SessionManager by lazy { SessionManager(application) }
 
-    val firestore: FirebaseFirestore by lazy {
-        FirebaseFirestore.getInstance(application.getString(R.string.firestore_database_id))
+    private val isFirebaseAvailable: Boolean by lazy {
+        try {
+            FirebaseApp.getApps(application).isNotEmpty() ||
+                FirebaseApp.initializeApp(application) != null
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    val firestore: FirebaseFirestore? by lazy {
+        if (!isFirebaseAvailable) {
+            null
+        } else {
+            try {
+                val dbResId = application.resources.getIdentifier(
+                    "firestore_database_id",
+                    "string",
+                    application.packageName
+                )
+                if (dbResId != 0) {
+                    val dbId = application.getString(dbResId)
+                    if (dbId.isNotBlank()) {
+                        FirebaseFirestore.getInstance(dbId)
+                    } else {
+                        FirebaseFirestore.getInstance()
+                    }
+                } else {
+                    FirebaseFirestore.getInstance()
+                }
+            } catch (_: Throwable) {
+                try {
+                    FirebaseFirestore.getInstance()
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+    }
+
+    val firebaseAuth: FirebaseAuth? by lazy {
+        if (!isFirebaseAvailable) {
+            null
+        } else {
+            try {
+                Firebase.auth
+            } catch (_: Throwable) {
+                null
+            }
+        }
     }
 
     val googleAuthManager: GoogleAuthManager by lazy { GoogleAuthManager(application) }
@@ -25,7 +74,7 @@ class AppContainer(application: Application) {
     val cloudSyncRepository: CloudSyncRepository by lazy {
         CloudSyncRepository(
             firestore = firestore,
-            auth = Firebase.auth,
+            auth = firebaseAuth,
             db = database,
             sessionManager = sessionManager
         )

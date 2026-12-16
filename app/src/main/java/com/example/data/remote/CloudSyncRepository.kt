@@ -64,8 +64,8 @@ data class CloudWorkspaceState(
 }
 
 class CloudSyncRepository(
-    private val firestore: FirebaseFirestore,
-    private val auth: FirebaseAuth,
+    private val firestore: FirebaseFirestore?,
+    private val auth: FirebaseAuth?,
     private val db: BtpDatabase,
     private val sessionManager: SessionManager
 ) {
@@ -111,6 +111,7 @@ class CloudSyncRepository(
     }
 
     suspend fun syncGoogleUserOnSignIn(firebaseUser: FirebaseUser): Result<UserAccountEntity> {
+        val fs = firestore ?: return Result.failure(IllegalStateException("ERR_GOOGLE_SIGN_IN"))
         val uid = firebaseUser.uid
         if (uid.isBlank()) {
             return Result.failure(IllegalStateException("Missing authenticated user ID"))
@@ -118,7 +119,7 @@ class CloudSyncRepository(
         val userDocPath = "users/$uid"
         return try {
             val prefs = sessionManager.preferencesFlow.first()
-            val userRef = firestore.collection("users").document(uid)
+            val userRef = fs.collection("users").document(uid)
             val snap = userRef.get().await()
             val existingProfile = if (snap.exists()) {
                 snap.toObject(
@@ -170,8 +171,8 @@ class CloudSyncRepository(
             var isOwner = false
 
             if (resolvedCompanyId.isNotBlank()) {
-                val companySnap = firestore.collection("companies").document(resolvedCompanyId).get().await()
-                val memberSnap = firestore.collection("companies").document(resolvedCompanyId)
+                val companySnap = fs.collection("companies").document(resolvedCompanyId).get().await()
+                val memberSnap = fs.collection("companies").document(resolvedCompanyId)
                     .collection("members").document(uid).get().await()
                 if (companySnap.exists() && memberSnap.exists()) {
                     val companyObj = companySnap.toObject(
@@ -302,7 +303,8 @@ class CloudSyncRepository(
         sourceCompanyId: String = com.example.data.local.entity.DEFAULT_COMPANY_ID,
         currentUser: UserAccountEntity
     ): Result<String> {
-        val firebaseUser = auth.currentUser
+        val fs = firestore ?: return Result.failure(IllegalStateException("ERR_GOOGLE_SIGN_IN"))
+        val firebaseUser = auth?.currentUser
             ?: return Result.failure(IllegalStateException("ERR_GOOGLE_SIGN_IN"))
         val uid = firebaseUser.uid
         val cleanName = companyName.trim().ifBlank { "شركة البنيان للأشغال العمومية" }
@@ -316,7 +318,7 @@ class CloudSyncRepository(
 
         return try {
             // 1. Create /companies/{companyId}
-            firestore.collection("companies").document(companyId).set(
+            fs.collection("companies").document(companyId).set(
                 FirestoreMappers.withCreateTimestamps(
                     mapOf(
                         "name" to cleanName,
@@ -332,7 +334,7 @@ class CloudSyncRepository(
             ).await()
 
             // 2. Add owner to /companies/{companyId}/members/{uid} as مدير عام
-            firestore.collection("companies").document(companyId)
+            fs.collection("companies").document(companyId)
                 .collection("members").document(uid)
                 .set(
                     mapOf(
@@ -352,7 +354,7 @@ class CloudSyncRepository(
                 ).await()
 
             // 3. Create lookup invite doc /company_invites/{inviteCode}
-            firestore.collection("company_invites").document(inviteCode).set(
+            fs.collection("company_invites").document(inviteCode).set(
                 FirestoreMappers.withCreateTimestamps(
                     mapOf(
                         "companyId" to companyId,
@@ -365,7 +367,7 @@ class CloudSyncRepository(
             ).await()
 
             // 4. Update private /users/{uid} & local Room role + workspace
-            firestore.collection("users").document(uid).update(
+            fs.collection("users").document(uid).update(
                 FirestoreMappers.withUpdateTimestamps(
                     mapOf(
                         "activeCompanyId" to companyId,
@@ -444,7 +446,8 @@ class CloudSyncRepository(
         rawCode: String,
         currentUser: UserAccountEntity
     ): Result<String> {
-        val firebaseUser = auth.currentUser
+        val fs = firestore ?: return Result.failure(IllegalStateException("ERR_GOOGLE_SIGN_IN"))
+        val firebaseUser = auth?.currentUser
             ?: return Result.failure(IllegalStateException("ERR_GOOGLE_SIGN_IN"))
         val uid = firebaseUser.uid
         val code = rawCode.trim().uppercase()
@@ -454,7 +457,7 @@ class CloudSyncRepository(
         val invitePath = "company_invites/$code"
 
         return try {
-            val inviteSnap = firestore.collection("company_invites").document(code).get().await()
+            val inviteSnap = fs.collection("company_invites").document(code).get().await()
             if (!inviteSnap.exists()) {
                 return Result.failure(IllegalArgumentException("ERR_INVALID_INVITE_CODE"))
             }
@@ -471,7 +474,7 @@ class CloudSyncRepository(
             val assignedRole = invite.defaultRole.ifBlank { "مهندس موقع" }
 
             // 1. Join /companies/{companyId}/members/{uid}
-            firestore.collection("companies").document(companyId)
+            fs.collection("companies").document(companyId)
                 .collection("members").document(uid)
                 .set(
                     mapOf(
@@ -491,14 +494,14 @@ class CloudSyncRepository(
                 ).await()
 
             // 2. Append uid to /companies/{companyId}.memberUids
-            firestore.collection("companies").document(companyId).update(
+            fs.collection("companies").document(companyId).update(
                 mapOf(
                     "memberUids" to FieldValue.arrayUnion(uid),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
 
-            val companySnap = firestore.collection("companies").document(companyId).get().await()
+            val companySnap = fs.collection("companies").document(companyId).get().await()
             val companyObj = companySnap.toObject(
                 FsCompany::class.java,
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -530,7 +533,7 @@ class CloudSyncRepository(
             )
 
             // 3. Update /users/{uid} and local Room user role
-            firestore.collection("users").document(uid).update(
+            fs.collection("users").document(uid).update(
                 FirestoreMappers.withUpdateTimestamps(
                     mapOf(
                         "activeCompanyId" to companyId,
@@ -590,6 +593,7 @@ class CloudSyncRepository(
     }
 
     suspend fun updateMemberRole(memberUid: String, newRole: String): Result<Unit> {
+        val fs = firestore ?: return Result.failure(IllegalStateException("ERR_GOOGLE_SIGN_IN"))
         val state = _workspaceState.value
         val companyId = state.companyId
         if (!state.isGoogleSignedIn || companyId.isBlank()) {
@@ -597,7 +601,7 @@ class CloudSyncRepository(
         }
         val path = "companies/$companyId/members/$memberUid"
         return try {
-            firestore.document(path).update(
+            fs.document(path).update(
                 FirestoreMappers.withUpdateTimestamps(mapOf("role" to newRole))
             ).await()
             Result.success(Unit)
@@ -610,6 +614,7 @@ class CloudSyncRepository(
     }
 
     suspend fun updateInviteDefaultRole(newRole: String): Result<Unit> {
+        val fs = firestore ?: return Result.failure(IllegalStateException("ERR_GOOGLE_SIGN_IN"))
         val state = _workspaceState.value
         val inviteCode = state.inviteCode
         if (!state.isGoogleSignedIn || inviteCode.isBlank()) {
@@ -617,7 +622,7 @@ class CloudSyncRepository(
         }
         val path = "company_invites/$inviteCode"
         return try {
-            firestore.document(path).update(
+            fs.document(path).update(
                 FirestoreMappers.withUpdateTimestamps(mapOf("defaultRole" to newRole))
             ).await()
             _workspaceState.value = state.copy(defaultInviteRole = newRole)
@@ -631,10 +636,11 @@ class CloudSyncRepository(
     }
 
     suspend fun syncUserPreferencesToCloud(user: UserAccountEntity) {
-        val uid = auth.currentUser?.uid ?: return
+        val fs = firestore ?: return
+        val uid = auth?.currentUser?.uid ?: return
         val userPath = "users/$uid"
         try {
-            firestore.document(userPath).update(
+            fs.document(userPath).update(
                 FirestoreMappers.withUpdateTimestamps(
                     mapOf(
                         "fullName" to user.fullName,
@@ -646,7 +652,7 @@ class CloudSyncRepository(
             ).await()
             val companyId = _workspaceState.value.companyId
             if (companyId.isNotBlank()) {
-                firestore.collection("companies").document(companyId)
+                fs.collection("companies").document(companyId)
                     .collection("members").document(uid)
                     .update(
                         FirestoreMappers.withUpdateTimestamps(
@@ -667,6 +673,7 @@ class CloudSyncRepository(
     }
 
     private suspend fun registerDeviceInCloud(uid: String) {
+        val fs = firestore ?: return
         val brand = (Build.MANUFACTURER ?: "Android").replaceFirstChar { it.uppercase() }
         val model = Build.MODEL ?: "Device"
         val deviceName = if (model.startsWith(brand, ignoreCase = true)) model else "$brand $model"
@@ -674,7 +681,7 @@ class CloudSyncRepository(
         val deviceId = ("dev_" + deviceName.replace(Regex("[^A-Za-z0-9_-]"), "_")).take(60)
         val path = "users/$uid/devices/$deviceId"
         try {
-            val docRef = firestore.document(path)
+            val docRef = fs.document(path)
             val snap = docRef.get().await()
             val data = mapOf(
                 "uid" to uid,
@@ -699,7 +706,8 @@ class CloudSyncRepository(
     }
 
     suspend fun pushPendingOutboxToCloud(): Result<Boolean> {
-        val firebaseUser = auth.currentUser ?: return Result.success(false)
+        if (firestore == null) return Result.success(false)
+        val firebaseUser = auth?.currentUser ?: return Result.success(false)
         if (!_workspaceState.value.isCloudLinked) return Result.success(false)
         val prefs = sessionManager.preferencesFlow.first()
         val companyId = _workspaceState.value.companyId.ifBlank { prefs.activeCompanyId }
@@ -742,6 +750,7 @@ class CloudSyncRepository(
             else -> return
         }
 
+        val fs = firestore ?: return
         val existingMap = db.cloudSyncMapDao().getByLocal(item.entityType, item.entityId)
         val cloudId = existingMap?.cloudId ?: newDocId()
         val docPath = "companies/$companyId/$collectionName/$cloudId"
@@ -749,7 +758,7 @@ class CloudSyncRepository(
         try {
             if (item.operation == "DELETE") {
                 if (existingMap != null) {
-                    firestore.document(docPath).delete().await()
+                    fs.document(docPath).delete().await()
                     db.cloudSyncMapDao().deleteByLocal(item.entityType, item.entityId)
                 }
                 return
@@ -775,7 +784,7 @@ class CloudSyncRepository(
                 else -> null
             } ?: return
 
-            val docRef = firestore.document(docPath)
+            val docRef = fs.document(docPath)
             if (existingMap != null && existingMap.syncedRemote && existingMap.companyId == companyId) {
                 try {
                     docRef.update(FirestoreMappers.withUpdateTimestamps(payloadFields)).await()
@@ -863,6 +872,7 @@ class CloudSyncRepository(
     }
 
     fun startCompanyListeners(companyId: String, role: String, uid: String) {
+        val fs = firestore ?: return
         stopCloudSync()
         _workspaceState.value = _workspaceState.value.copy(
             isGoogleSignedIn = true,
@@ -871,7 +881,7 @@ class CloudSyncRepository(
             needsWorkspaceSetup = false
         )
 
-        val companyRef = firestore.collection("companies").document(companyId)
+        val companyRef = fs.collection("companies").document(companyId)
 
         val regCompany = companyRef.addSnapshotListener(MetadataChanges.INCLUDE) { snap, err ->
             if (err != null) {

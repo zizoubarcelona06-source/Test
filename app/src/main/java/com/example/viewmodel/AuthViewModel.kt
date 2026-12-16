@@ -286,10 +286,10 @@ class AuthViewModel(
                 sectorCode = workspace.sectorCode,
                 inviteCode = workspace.inviteCode
             )
-            if (workspace.isCloudLinked && googleAuthManager.currentFirebaseUser != null) {
-                val uid = googleAuthManager.currentFirebaseUser!!.uid
+            val fbUser = googleAuthManager.currentFirebaseUser
+            if (workspace.isCloudLinked && fbUser != null) {
                 val role = _uiState.value.currentUser?.role ?: "مهندس موقع"
-                cloudSyncRepository.startCompanyListeners(workspace.id, role, uid)
+                cloudSyncRepository.startCompanyListeners(workspace.id, role, fbUser.uid)
             }
             _uiState.update { it.copy(statusMessage = "MSG_COMPANY_SAVED", errorMessage = null) }
         }
