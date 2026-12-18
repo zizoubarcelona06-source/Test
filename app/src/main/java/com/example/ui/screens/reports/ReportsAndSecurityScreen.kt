@@ -129,7 +129,7 @@ fun ReportsAndSecurityScreen(
     onSelectLanguage: (AppLanguage) -> Unit,
     selectedSubTab: Int,
     onSubTabChange: (Int) -> Unit,
-    onCreateUser: (fullName: String, username: String, phone: String, role: String, password: String) -> Unit,
+    onCreateUser: (fullName: String, username: String, phone: String, role: String, password: String, assignedProjectName: String) -> Unit,
     onChangePassword: (String) -> Unit,
     onToggleUserActive: (UserAccountEntity) -> Unit,
     onSetDarkThemeMode: (Boolean?) -> Unit,
@@ -180,23 +180,6 @@ fun ReportsAndSecurityScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = strings.reportsHubTitle,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -898,6 +881,8 @@ fun ReportsAndSecurityScreen(
         var phone by remember { mutableStateOf("") }
         var role by remember { mutableStateOf(BtpConstants.userRoles.last()) }
         var password by remember { mutableStateOf("") }
+        var assignedProject by remember { mutableStateOf("") }
+        val projectOptions = remember(projects) { listOf("") + projects.map { it.name }.distinct() }
         AlertDialog(
             onDismissRequest = { showCreateUserDialog = false },
             title = { Text(strings.createUserTitle) },
@@ -912,13 +897,22 @@ fun ReportsAndSecurityScreen(
                         options = BtpConstants.userRoles,
                         onOptionSelected = { role = it }
                     )
+                    if (projects.isNotEmpty()) {
+                        BtpDropdownField(
+                            label = "ربط بمشروع (اختياري)",
+                            selectedValue = assignedProject,
+                            options = projectOptions,
+                            optionLabel = { it.ifBlank { "جميع مشاريع الشركة" } },
+                            onOptionSelected = { assignedProject = it }
+                        )
+                    }
                     BtpInputField(value = password, onValueChange = { password = it }, label = strings.passwordMin4Label)
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onCreateUser(fullName, username, phone, role, password)
+                        onCreateUser(fullName, username, phone, role, password, assignedProject)
                         showCreateUserDialog = false
                     }
                 ) { Text(strings.createBtn) }

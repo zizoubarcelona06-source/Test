@@ -68,6 +68,8 @@ import com.example.data.local.entity.MaterialEntity
 import com.example.data.local.entity.PayrollBatchEntity
 import com.example.data.local.entity.PayrollPaymentEntity
 import com.example.data.local.entity.PayrollWorkerItemEntity
+import com.example.data.local.entity.PurchaseOrderEntity
+import com.example.data.local.entity.StockMovementEntity
 import com.example.data.local.entity.VehicleEntity
 import com.example.data.local.entity.VehicleTripLogEntity
 import com.example.data.local.entity.WarehouseEntity
@@ -130,6 +132,19 @@ fun ResourcesHubScreen(
     onSaveWarehouse: (WarehouseEntity) -> Unit = {},
     onSaveVehicle: (VehicleEntity) -> Unit = {},
     onRecordVehicleTrip: (VehicleTripLogEntity) -> Unit = {},
+    stockMovements: List<StockMovementEntity> = emptyList(),
+    purchaseOrders: List<PurchaseOrderEntity> = emptyList(),
+    onRecordStockMovement: (
+        materialId: Long,
+        movementType: String,
+        quantity: Double,
+        projectName: String,
+        supplierName: String,
+        warehouseName: String,
+        recordedBy: String,
+        notes: String
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onSavePurchaseOrder: (order: PurchaseOrderEntity, recordedBy: String) -> Unit = { _, _ -> },
     onFeedback: (String) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
@@ -144,6 +159,9 @@ fun ResourcesHubScreen(
     var editingMaterial by remember { mutableStateOf<MaterialEntity?>(null) }
     var showMaterialDialog by remember { mutableStateOf(false) }
     var deletingMaterial by remember { mutableStateOf<MaterialEntity?>(null) }
+
+    var showStockMovementDialog by remember { mutableStateOf(false) }
+    var showPurchaseOrderDialog by remember { mutableStateOf(false) }
 
     val activeCount = when (selectedSubTab) {
         0 -> uiState.employees.size
@@ -197,38 +215,6 @@ fun ResourcesHubScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = strings.resourcesHubTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Surface(
-                    color = AmberSecondary.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.55f))
-                ) {
-                    Text(
-                        text = "$activeCount",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = AmberSecondary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -437,6 +423,15 @@ fun ResourcesHubScreen(
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                item(key = "stock_banner") {
+                                    StockControlActionBanner(
+                                        materials = uiState.materials,
+                                        currency = currency,
+                                        canModify = canModifyMaterials,
+                                        onOpenMovementDialog = { showStockMovementDialog = true },
+                                        onOpenPurchaseOrderDialog = { showPurchaseOrderDialog = true }
+                                    )
+                                }
                                 items(rows, key = { it.first().id }) { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -461,6 +456,13 @@ fun ResourcesHubScreen(
                                         if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
+                                item(key = "stock_ledger") {
+                                    StockMovementsAndPurchasesCard(
+                                        stockMovements = stockMovements,
+                                        purchaseOrders = purchaseOrders,
+                                        currency = currency
+                                    )
+                                }
                             }
                         } else {
                             LazyColumn(
@@ -468,6 +470,15 @@ fun ResourcesHubScreen(
                                 contentPadding = PaddingValues(bottom = 84.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                item(key = "stock_banner") {
+                                    StockControlActionBanner(
+                                        materials = uiState.materials,
+                                        currency = currency,
+                                        canModify = canModifyMaterials,
+                                        onOpenMovementDialog = { showStockMovementDialog = true },
+                                        onOpenPurchaseOrderDialog = { showPurchaseOrderDialog = true }
+                                    )
+                                }
                                 items(uiState.materials, key = { it.id }) { mat ->
                                     MaterialCard(
                                         material = mat,
@@ -481,6 +492,13 @@ fun ResourcesHubScreen(
                                             showMaterialDialog = true
                                         },
                                         onDelete = { deletingMaterial = mat }
+                                    )
+                                }
+                                item(key = "stock_ledger") {
+                                    StockMovementsAndPurchasesCard(
+                                        stockMovements = stockMovements,
+                                        purchaseOrders = purchaseOrders,
+                                        currency = currency
                                     )
                                 }
                             }
@@ -599,6 +617,30 @@ fun ResourcesHubScreen(
                 deletingMaterial = null
             },
             onDismiss = { deletingMaterial = null }
+        )
+    }
+
+    if (showStockMovementDialog) {
+        StockMovementDialog(
+            materials = uiState.materials,
+            projectNames = projectNames,
+            recordedBy = currentUserFullName,
+            onSubmit = { matId, type, qty, proj, supp, wh, by, notes ->
+                onRecordStockMovement(matId, type, qty, proj, supp, wh, by, notes)
+            },
+            onDismiss = { showStockMovementDialog = false }
+        )
+    }
+
+    if (showPurchaseOrderDialog) {
+        PurchaseOrderDialog(
+            materials = uiState.materials,
+            projectNames = projectNames,
+            currency = currency,
+            onSave = { order ->
+                onSavePurchaseOrder(order, currentUserFullName)
+            },
+            onDismiss = { showPurchaseOrderDialog = false }
         )
     }
 }
@@ -858,16 +900,16 @@ private fun MaterialCard(
                     border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onDecrement, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onDecrement, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.Remove, contentDescription = "-", modifier = Modifier.size(18.dp))
                         }
                         Text(
                             text = Formatters.formatQuantity(material.quantityInStock, material.unit),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp)
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
-                        IconButton(onClick = onIncrement, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onIncrement, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.Add, contentDescription = "+", modifier = Modifier.size(18.dp))
                         }
                     }

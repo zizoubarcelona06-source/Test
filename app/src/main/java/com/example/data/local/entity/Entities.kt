@@ -100,7 +100,11 @@ data class CompanyWorkspaceEntity(
     val currencySymbol: String = "د.ج",
     val inviteCode: String = "",
     val isCloudLinked: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val enabledModulesCsv: String = "",
+    val logoUri: String = "",
+    val phone: String = "",
+    val address: String = ""
 )
 
 @Entity(tableName = "custom_sectors")
@@ -129,7 +133,10 @@ data class UserAccountEntity(
     val preferredLanguageCode: String = "ar",
     val branchName: String = "المقر الرئيسي",
     val avatarUri: String = "",
-    val rewardPoints: Int = 120
+    val rewardPoints: Int = 120,
+    val companyId: String = DEFAULT_COMPANY_ID,
+    val assignedProjectName: String = "",
+    val recoveryHint: String = ""
 )
 
 @Entity(tableName = "clients")
@@ -226,7 +233,11 @@ data class EmployeeEntity(
     val disciplineScore: Int = 95,
     val rewardPoints: Int = 100,
     val assignedProjectName: String = "",
-    val notes: String = ""
+    val notes: String = "",
+    val professionalCode: String = "",
+    val endDate: String = "",
+    val diplomaPhotoUrisCsv: String = "",
+    val projectHistoryCsv: String = ""
 ) {
     val estimatedMonthlyGross: Double
         get() = when (wageType) {
@@ -370,12 +381,15 @@ data class ChatMessageEntity(
     val senderName: String,
     val senderRole: String,
     val content: String,
-    val attachmentType: String = "NONE", // NONE | IMAGE | DOCUMENT
+    val attachmentType: String = "NONE", // NONE | IMAGE | DOCUMENT | AUDIO
     val attachmentName: String = "",
     val attachmentUri: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val isRead: Boolean = false,
-    val syncStatus: String = "PENDING" // SYNCED | PENDING | SYNCING | ERROR
+    val syncStatus: String = "PENDING", // SYNCED | PENDING | SYNCING | ERROR
+    val companyId: String = DEFAULT_COMPANY_ID,
+    val deliveryStatus: String = "SENT",
+    val durationSec: Int = 0
 )
 
 @Entity(tableName = "notifications")
@@ -410,7 +424,8 @@ data class UserSessionDeviceEntity(
     val locationLabel: String = "",
     val lastActiveAt: Long = System.currentTimeMillis(),
     val isCurrentDevice: Boolean = false,
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val companyId: String = DEFAULT_COMPANY_ID
 )
 
 @Entity(tableName = "equipment_faults")

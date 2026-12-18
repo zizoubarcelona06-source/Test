@@ -12,60 +12,49 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Apartment
-import androidx.compose.material.icons.filled.Assessment
-import androidx.compose.material.icons.filled.Badge
-import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Domain
-import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Handshake
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PrecisionManufacturing
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.TaskAlt
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -76,6 +65,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,25 +74,23 @@ import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.cloudStringsFor
 import com.example.core.sector.SectorCatalog
 import com.example.core.sector.SectorProfile
+import com.example.core.sector.VeltronModuleKey
+import com.example.core.sector.VeltronModuleRegistry
 import com.example.core.security.RolePermissionPolicy
 import com.example.core.security.RolePermissions
 import com.example.core.util.Formatters
+import com.example.data.local.entity.CompanyWorkspaceEntity
 import com.example.data.local.entity.UserAccountEntity
 import com.example.ui.components.BtpUnifiedModuleIcon
 import com.example.ui.components.LanguagePickerDialog
 import com.example.ui.components.StatusChip
 import com.example.ui.theme.AmberBright
 import com.example.ui.theme.AmberSecondary
-import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.NavyPrimaryDark
-import com.example.ui.theme.StatusDanger
-import com.example.ui.theme.StatusDangerBg
 import com.example.ui.theme.StatusInfo
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
-import com.example.viewmodel.DashboardAlertType
 import com.example.viewmodel.DashboardUiState
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -112,12 +100,12 @@ enum class BtpDestinationTab {
 }
 
 private enum class ModuleActionType {
-    NAVIGATE, COMPANY_SWITCHER, CHAT
+    NAVIGATE, COMPANY_SWITCHER, CHAT, CLIENTS, SUPPLIERS
 }
 
 private data class ExecutiveModuleCardData(
+    val key: VeltronModuleKey,
     val title: String,
-    val subtitle: String,
     val icon: ImageVector,
     val accentColor: Color,
     val isAlert: Boolean,
@@ -135,10 +123,14 @@ fun DashboardScreen(
     currency: String,
     currentLanguage: AppLanguage,
     sectorProfile: SectorProfile = SectorCatalog.resolve("BTP", currentLanguage),
+    activeWorkspace: CompanyWorkspaceEntity? = null,
     onSelectLanguage: (AppLanguage) -> Unit,
     onNavigate: (BtpDestinationTab, Int) -> Unit,
     onOpenCompanySwitcher: () -> Unit = {},
     onOpenChat: () -> Unit = {},
+    onOpenClients: () -> Unit = { onNavigate(BtpDestinationTab.FINANCE, 2) },
+    onOpenSuppliers: () -> Unit = { onNavigate(BtpDestinationTab.FINANCE, 2) },
+    onUpdateWorkspaceModules: (companyId: String, enabledModulesCsv: String) -> Unit = { _, _ -> },
     onLogout: () -> Unit,
     permissions: RolePermissions = RolePermissionPolicy.permissionsFor("مدير عام"),
     listState: LazyListState = rememberLazyListState(),
@@ -148,187 +140,58 @@ fun DashboardScreen(
     val strings = LocalAppStrings.current
     val cs = remember(currentLanguage) { cloudStringsFor(currentLanguage) }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showCustomizeModulesDialog by remember { mutableStateOf(false) }
 
-    // Live ticking clock matching executive top-right card
-    var currentMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            currentMillis = System.currentTimeMillis()
-            delay(1000L)
+    // Calm static daily date string (avoids stressful 1Hz ticking recompositions)
+    val locale = remember(currentLanguage) { Locale(currentLanguage.code) }
+    val dateText = remember(locale) {
+        SimpleDateFormat("EEEE • d MMM yyyy", locale).format(Date())
+    }
+
+    val visibleKeys = remember(activeWorkspace, permissions) {
+        VeltronModuleRegistry.visibleModulesFor(activeWorkspace, permissions)
+    }
+
+    val modules = remember(visibleKeys, uiState, currentLanguage) {
+        visibleKeys.map { key ->
+            val (actionType, tab, subTab) = when (key) {
+                VeltronModuleKey.HOME -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.DASHBOARD, 0)
+                VeltronModuleKey.PROJECTS -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.PROJECTS, 0)
+                VeltronModuleKey.HR -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.RESOURCES, 3)
+                VeltronModuleKey.WORKERS -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.RESOURCES, 0)
+                VeltronModuleKey.FINANCE -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.FINANCE, 0)
+                VeltronModuleKey.ACCOUNTING -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.FINANCE, 3)
+                VeltronModuleKey.STOCK -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.RESOURCES, 2)
+                VeltronModuleKey.EQUIPMENT -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.RESOURCES, 1)
+                VeltronModuleKey.TRANSPORT -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.RESOURCES, 5)
+                VeltronModuleKey.MAINTENANCE -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.RESOURCES, 4)
+                VeltronModuleKey.PURCHASES -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.RESOURCES, 2)
+                VeltronModuleKey.SUPPLIERS -> Triple(ModuleActionType.SUPPLIERS, BtpDestinationTab.FINANCE, 2)
+                VeltronModuleKey.CLIENTS -> Triple(ModuleActionType.CLIENTS, BtpDestinationTab.FINANCE, 2)
+                VeltronModuleKey.INVOICES -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.FINANCE, 1)
+                VeltronModuleKey.REPORTS -> Triple(ModuleActionType.NAVIGATE, BtpDestinationTab.REPORTS, 0)
+                VeltronModuleKey.MESSAGES -> Triple(ModuleActionType.CHAT, BtpDestinationTab.DASHBOARD, 0)
+            }
+            val isAlert = when (key) {
+                VeltronModuleKey.EQUIPMENT -> uiState.maintenanceEquipmentCount > 0
+                VeltronModuleKey.STOCK -> uiState.lowStockCount > 0
+                VeltronModuleKey.INVOICES -> uiState.overdueInvoicesCount > 0
+                VeltronModuleKey.PROJECTS -> uiState.overdueTasksCount > 0
+                else -> false
+            }
+            ExecutiveModuleCardData(
+                key = key,
+                title = key.label(currentLanguage),
+                icon = key.icon,
+                accentColor = key.accentColor,
+                isAlert = isAlert,
+                tag = "shortcut_${key.id.lowercase()}",
+                actionType = actionType,
+                targetTab = tab,
+                targetSubTab = subTab
+            )
         }
     }
-    val locale = remember(currentLanguage) { Locale(currentLanguage.code) }
-    val timeText = remember(currentMillis, locale) {
-        SimpleDateFormat("HH:mm:ss", locale).format(Date(currentMillis))
-    }
-    val dateText = remember(currentMillis, locale) {
-        SimpleDateFormat("EEEE, dd MMMM yyyy", locale).format(Date(currentMillis))
-    }
-
-    val labels = sectorProfile.moduleTitles
-    fun modTitle(idx: Int, fallback: String): String = labels.getOrNull(idx)?.title ?: fallback
-    fun modSub(idx: Int, fallback: String): String = labels.getOrNull(idx)?.subtitle ?: fallback
-
-    val modules = listOf(
-        ExecutiveModuleCardData(
-            title = modTitle(0, strings.modProjects),
-            subtitle = "${uiState.totalProjectsCount} • ${modSub(0, strings.modProjectsSub)}",
-            icon = Icons.Filled.Apartment,
-            accentColor = Color(0xFF1D4ED8),
-            isAlert = false,
-            tag = "shortcut_projects_0",
-            targetTab = BtpDestinationTab.PROJECTS,
-            targetSubTab = 0
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(1, strings.modSites),
-            subtitle = "${uiState.activeSitesCount} • ${modSub(1, strings.modSitesSub)}",
-            icon = Icons.Filled.Domain,
-            accentColor = Color(0xFF0284C7),
-            isAlert = false,
-            tag = "shortcut_projects_1",
-            targetTab = BtpDestinationTab.PROJECTS,
-            targetSubTab = 1
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(2, strings.modSchedule),
-            subtitle = "${uiState.upcomingTasks.size} • ${modSub(2, strings.modScheduleSub)}",
-            icon = Icons.Filled.CalendarMonth,
-            accentColor = Color(0xFF0E7490),
-            isAlert = false,
-            tag = "shortcut_projects_2",
-            targetTab = BtpDestinationTab.PROJECTS,
-            targetSubTab = 2
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(3, strings.modSchedule),
-            subtitle = modSub(3, strings.modScheduleSub),
-            icon = Icons.Filled.TaskAlt,
-            accentColor = Color(0xFFF59E0B),
-            isAlert = uiState.overdueTasksCount > 0,
-            tag = "shortcut_tasks_overview",
-            targetTab = BtpDestinationTab.PROJECTS,
-            targetSubTab = 2
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(4, strings.modEquipment),
-            subtitle = "${uiState.activeEquipmentCount} • ${modSub(4, strings.modEquipmentSub)}",
-            icon = Icons.Filled.PrecisionManufacturing,
-            accentColor = Color(0xFFD97706),
-            isAlert = uiState.maintenanceEquipmentCount > 0,
-            tag = "shortcut_resources_1",
-            targetTab = BtpDestinationTab.RESOURCES,
-            targetSubTab = 1
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(5, strings.modSites),
-            subtitle = modSub(5, strings.modSitesSub),
-            icon = Icons.Filled.VerifiedUser,
-            accentColor = StatusSuccess,
-            isAlert = false,
-            tag = "shortcut_safety",
-            targetTab = BtpDestinationTab.PROJECTS,
-            targetSubTab = 1
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(6, strings.modInvoices),
-            subtitle = "${uiState.overdueInvoicesCount} • ${modSub(6, strings.modInvoicesSub)}",
-            icon = Icons.AutoMirrored.Filled.ReceiptLong,
-            accentColor = Color(0xFF0F766E),
-            isAlert = uiState.overdueInvoicesCount > 0,
-            tag = "shortcut_finance_1",
-            targetTab = BtpDestinationTab.FINANCE,
-            targetSubTab = 1
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(7, strings.modReports),
-            subtitle = modSub(7, strings.modReportsSub),
-            icon = Icons.Filled.Assessment,
-            accentColor = Color(0xFF16A34A),
-            isAlert = false,
-            tag = "shortcut_reports_0",
-            targetTab = BtpDestinationTab.REPORTS,
-            targetSubTab = 0
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(8, strings.modInventory),
-            subtitle = "${uiState.lowStockCount} • ${modSub(8, strings.modInventorySub)}",
-            icon = Icons.Filled.Inventory2,
-            accentColor = Color(0xFFB45309),
-            isAlert = uiState.lowStockCount > 0,
-            tag = "shortcut_resources_2",
-            targetTab = BtpDestinationTab.RESOURCES,
-            targetSubTab = 2
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(9, strings.clientsLabel),
-            subtitle = modSub(9, strings.modPartnersSub),
-            icon = Icons.Filled.Handshake,
-            accentColor = Color(0xFF7C3AED),
-            isAlert = false,
-            tag = "shortcut_finance_2",
-            targetTab = BtpDestinationTab.FINANCE,
-            targetSubTab = 2
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(10, strings.modExpenses),
-            subtitle = Formatters.formatMoney(uiState.totalExpenses, currency),
-            icon = Icons.Filled.AccountBalanceWallet,
-            accentColor = Color(0xFF4F46E5),
-            isAlert = false,
-            tag = "shortcut_finance_0",
-            targetTab = BtpDestinationTab.FINANCE,
-            targetSubTab = 0
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(11, strings.modEmployees),
-            subtitle = "${uiState.presentEmployeesCount}/${uiState.totalEmployeesCount} • ${modSub(11, strings.modEmployeesSub)}",
-            icon = Icons.Filled.Badge,
-            accentColor = Color(0xFF2563EB),
-            isAlert = false,
-            tag = "shortcut_resources_0",
-            targetTab = BtpDestinationTab.RESOURCES,
-            targetSubTab = 0
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(12, strings.attendanceStatusLabel),
-            subtitle = "${uiState.presentEmployeesCount} ${strings.translateTerm("حاضر")}",
-            icon = Icons.Filled.FactCheck,
-            accentColor = StatusSuccess,
-            isAlert = false,
-            tag = "shortcut_attendance",
-            targetTab = BtpDestinationTab.RESOURCES,
-            targetSubTab = 0
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(13, strings.modSecurity),
-            subtitle = modSub(13, strings.modSecuritySub),
-            icon = Icons.Filled.Security,
-            accentColor = Color(0xFF0D9488),
-            isAlert = false,
-            tag = "shortcut_reports_1",
-            targetTab = BtpDestinationTab.REPORTS,
-            targetSubTab = 1
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(14, strings.companySettingsTitle),
-            subtitle = "$companyName • ${sectorProfile.shortBadge}",
-            icon = Icons.Filled.Business,
-            accentColor = Color(0xFF475569),
-            isAlert = false,
-            tag = "shortcut_company_switcher",
-            actionType = ModuleActionType.COMPANY_SWITCHER
-        ),
-        ExecutiveModuleCardData(
-            title = modTitle(15, strings.topBar.chatTitle),
-            subtitle = modSub(15, strings.topBar.chatTitle),
-            icon = Icons.Filled.ChatBubble,
-            accentColor = Color(0xFF0284C7),
-            isAlert = false,
-            tag = "shortcut_chat_direct",
-            actionType = ModuleActionType.CHAT
-        )
-    )
 
     BoxWithConstraints(
         modifier = Modifier
@@ -336,66 +199,30 @@ fun DashboardScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         val isTablet = maxWidth >= 700.dp
-        val moduleColumns = if (isTablet) 4 else 2
+        val moduleColumns = if (isTablet) 5 else 3
 
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Top Executive Hero Banner + Live Clock/Date Card (side-by-side on wide, stacked neatly on phone)
+            // 1. Calm Compact Welcome Banner with integrated date & sector identity
             item {
-                if (isTablet) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(152.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        SectorHeroBannerCard(
-                            userName = currentUser?.fullName.orEmpty(),
-                            welcomePrefix = strings.welcomePrefix,
-                            companyName = companyName,
-                            sectorProfile = sectorProfile,
-                            onSwitchCompany = onOpenCompanySwitcher,
-                            modifier = Modifier
-                                .weight(2.2f)
-                                .fillMaxHeight()
-                        )
-                        LiveClockDateCard(
-                            timeText = timeText,
-                            dateText = dateText,
-                            primaryColor = sectorProfile.primaryColor,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                        )
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectorHeroBannerCard(
-                            userName = currentUser?.fullName.orEmpty(),
-                            welcomePrefix = strings.welcomePrefix,
-                            companyName = companyName,
-                            sectorProfile = sectorProfile,
-                            onSwitchCompany = onOpenCompanySwitcher,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(156.dp)
-                        )
-                        LiveClockDateCard(
-                            timeText = timeText,
-                            dateText = dateText,
-                            primaryColor = sectorProfile.primaryColor,
-                            compact = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
+                SectorHeroBannerCard(
+                    userName = currentUser?.fullName.orEmpty(),
+                    welcomePrefix = strings.welcomePrefix,
+                    companyName = companyName,
+                    dateText = dateText,
+                    sectorProfile = sectorProfile,
+                    onSwitchCompany = onOpenCompanySwitcher,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (isTablet) 140.dp else 124.dp)
+                )
             }
 
-            // 4 Colored Gradient KPI Cards matching Executive Mockup (Blue, Green, Amber, Purple)
+            // 2. Calm M3 Surface KPI Cards (no loud neon gradients)
             item {
                 val kpiProjectsVal = "${uiState.activeProjectsCount}"
                 val kpiWorkersVal = "${uiState.totalEmployeesCount}"
@@ -407,79 +234,79 @@ fun DashboardScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        ExecutiveGradientKpiCard(
+                        CalmKpiCard(
                             title = sectorProfile.kpiProjectsTitle,
                             value = kpiProjectsVal,
                             icon = Icons.Filled.Apartment,
-                            colors = listOf(Color(0xFF1D4ED8), Color(0xFF3B82F6)),
+                            accentColor = Color(0xFF2563EB),
                             onClick = { onNavigate(BtpDestinationTab.PROJECTS, 0) },
                             modifier = Modifier.weight(1f)
                         )
-                        ExecutiveGradientKpiCard(
+                        CalmKpiCard(
                             title = sectorProfile.kpiWorkforceTitle,
                             value = kpiWorkersVal,
                             icon = Icons.Filled.Groups,
-                            colors = listOf(Color(0xFF15803D), Color(0xFF22C55E)),
+                            accentColor = Color(0xFF16A34A),
                             onClick = { onNavigate(BtpDestinationTab.RESOURCES, 0) },
                             modifier = Modifier.weight(1f)
                         )
-                        ExecutiveGradientKpiCard(
+                        CalmKpiCard(
                             title = sectorProfile.kpiEquipmentTitle,
                             value = kpiEquipmentVal,
                             icon = Icons.Filled.PrecisionManufacturing,
-                            colors = listOf(Color(0xFFD97706), Color(0xFFF59E0B)),
+                            accentColor = AmberSecondary,
                             onClick = { onNavigate(BtpDestinationTab.RESOURCES, 1) },
                             modifier = Modifier.weight(1f)
                         )
-                        ExecutiveGradientKpiCard(
+                        CalmKpiCard(
                             title = sectorProfile.kpiBudgetTitle,
                             value = kpiBudgetVal,
                             icon = Icons.Filled.AccountBalanceWallet,
-                            colors = listOf(Color(0xFF7E22CE), Color(0xFFA855F7)),
+                            accentColor = Color(0xFF7C3AED),
                             onClick = { onNavigate(BtpDestinationTab.FINANCE, 0) },
                             modifier = Modifier.weight(1f)
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            ExecutiveGradientKpiCard(
+                            CalmKpiCard(
                                 title = sectorProfile.kpiProjectsTitle,
                                 value = kpiProjectsVal,
                                 icon = Icons.Filled.Apartment,
-                                colors = listOf(Color(0xFF1D4ED8), Color(0xFF3B82F6)),
+                                accentColor = Color(0xFF2563EB),
                                 onClick = { onNavigate(BtpDestinationTab.PROJECTS, 0) },
                                 modifier = Modifier.weight(1f)
                             )
-                            ExecutiveGradientKpiCard(
+                            CalmKpiCard(
                                 title = sectorProfile.kpiWorkforceTitle,
                                 value = kpiWorkersVal,
                                 icon = Icons.Filled.Groups,
-                                colors = listOf(Color(0xFF15803D), Color(0xFF22C55E)),
+                                accentColor = Color(0xFF16A34A),
                                 onClick = { onNavigate(BtpDestinationTab.RESOURCES, 0) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            ExecutiveGradientKpiCard(
+                            CalmKpiCard(
                                 title = sectorProfile.kpiEquipmentTitle,
                                 value = kpiEquipmentVal,
                                 icon = Icons.Filled.PrecisionManufacturing,
-                                colors = listOf(Color(0xFFD97706), Color(0xFFF59E0B)),
+                                accentColor = AmberSecondary,
                                 onClick = { onNavigate(BtpDestinationTab.RESOURCES, 1) },
                                 modifier = Modifier.weight(1f)
                             )
-                            ExecutiveGradientKpiCard(
+                            CalmKpiCard(
                                 title = sectorProfile.kpiBudgetTitle,
                                 value = kpiBudgetVal,
                                 icon = Icons.Filled.AccountBalanceWallet,
-                                colors = listOf(Color(0xFF7E22CE), Color(0xFFA855F7)),
+                                accentColor = Color(0xFF7C3AED),
                                 onClick = { onNavigate(BtpDestinationTab.FINANCE, 0) },
                                 modifier = Modifier.weight(1f)
                             )
@@ -488,26 +315,63 @@ fun DashboardScreen(
                 }
             }
 
-            // 16 Sector-Adapted Module Cards Grid (4x4 tablet / 2x8 phone)
+            // 3. Clean App-Launcher Grid for Active Modules (Breathable 3xN on phone, 5xN on tablet)
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = sectorProfile.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (permissions.canManageUsers && activeWorkspace != null) {
+                            TextButton(
+                                onClick = { showCustomizeModulesDialog = true },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("customize_modules_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "تخصيص (${modules.size})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
                     modules.chunked(moduleColumns).forEach { rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             rowItems.forEach { mod ->
-                                val isModuleLocked = mod.actionType == ModuleActionType.NAVIGATE &&
-                                    mod.targetTab == BtpDestinationTab.FINANCE &&
-                                    !permissions.canViewFinance
-                                ExecutiveModuleCard(
+                                CalmModuleGridTile(
                                     data = mod,
-                                    isLocked = isModuleLocked,
                                     onClick = {
                                         when (mod.actionType) {
                                             ModuleActionType.NAVIGATE -> onNavigate(mod.targetTab, mod.targetSubTab)
                                             ModuleActionType.COMPANY_SWITCHER -> onOpenCompanySwitcher()
                                             ModuleActionType.CHAT -> onOpenChat()
+                                            ModuleActionType.CLIENTS -> onOpenClients()
+                                            ModuleActionType.SUPPLIERS -> onOpenSuppliers()
                                         }
                                     },
                                     modifier = Modifier.weight(1f)
@@ -521,12 +385,12 @@ fun DashboardScreen(
                 }
             }
 
-            // Bottom 3-Card Analytics & Activity Row (Sector Projects, Sector Statistics Donut, Upcoming Tasks & Alerts)
+            // 4. Calm Editorial Summary Cards (No Heavy Dark Headers or Alarmist Red Boxes)
             item {
                 if (isTablet) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.Top
                     ) {
                         SectorProjectsOverviewCard(
@@ -558,7 +422,7 @@ fun DashboardScreen(
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectorProjectsOverviewCard(
                             title = sectorProfile.projectsSectionTitle,
                             viewAllLabel = strings.viewAll,
@@ -599,6 +463,73 @@ fun DashboardScreen(
             onDismiss = { showLanguageDialog = false }
         )
     }
+
+    if (showCustomizeModulesDialog && activeWorkspace != null) {
+        val currentEnabled = remember(activeWorkspace) {
+            VeltronModuleRegistry.resolveCompanyModules(activeWorkspace).toMutableSet()
+        }
+        var selectedKeys by remember(activeWorkspace) { mutableStateOf(currentEnabled.toSet()) }
+
+        AlertDialog(
+            onDismissRequest = { showCustomizeModulesDialog = false },
+            title = { Text("تخصيص وحدات الشركة (${activeWorkspace.name})", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "اختر الوحدات الظاهرة لموظفي هذه الشركة حسب نشاطها:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    VeltronModuleKey.entries.forEach { key ->
+                        val mandatory = key == VeltronModuleKey.HOME || key == VeltronModuleKey.MESSAGES
+                        val checked = key in selectedKeys
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(key.icon, contentDescription = null, tint = key.accentColor, modifier = Modifier.size(18.dp))
+                                Text(key.label(currentLanguage), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                            Switch(
+                                checked = checked,
+                                enabled = !mandatory,
+                                onCheckedChange = { isOn ->
+                                    selectedKeys = if (isOn) selectedKeys + key else selectedKeys - key
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val csv = selectedKeys.joinToString(",") { it.id }
+                        onUpdateWorkspaceModules(activeWorkspace.id, csv)
+                        showCustomizeModulesDialog = false
+                    }
+                ) {
+                    Text(strings.save)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showCustomizeModulesDialog = false }) {
+                    Text(strings.cancel)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -606,6 +537,7 @@ private fun SectorHeroBannerCard(
     userName: String,
     welcomePrefix: String,
     companyName: String,
+    dateText: String,
     sectorProfile: SectorProfile,
     onSwitchCompany: () -> Unit,
     modifier: Modifier = Modifier
@@ -613,7 +545,7 @@ private fun SectorHeroBannerCard(
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = NavyPrimaryDark),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = modifier
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -629,9 +561,9 @@ private fun SectorHeroBannerCard(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                NavyPrimaryDark.copy(alpha = 0.25f),
-                                NavyPrimaryDark.copy(alpha = 0.62f),
-                                NavyPrimaryDark.copy(alpha = 0.88f)
+                                NavyPrimaryDark.copy(alpha = 0.45f),
+                                NavyPrimaryDark.copy(alpha = 0.78f),
+                                NavyPrimaryDark.copy(alpha = 0.92f)
                             )
                         )
                     )
@@ -648,9 +580,9 @@ private fun SectorHeroBannerCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        color = sectorProfile.primaryColor.copy(alpha = 0.82f),
+                        color = Color.White.copy(alpha = 0.14f),
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, AmberBright.copy(alpha = 0.7f)),
+                        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f)),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable(onClick = onSwitchCompany)
@@ -660,15 +592,10 @@ private fun SectorHeroBannerCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Image(
-                                painter = painterResource(id = sectorProfile.emblemRes),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
                             Text(
                                 text = "$companyName • ${sectorProfile.shortBadge}",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -681,25 +608,30 @@ private fun SectorHeroBannerCard(
                             )
                         }
                     }
+
+                    Text(
+                        text = dateText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = if (userName.isNotBlank()) "$welcomePrefix $userName" else companyName,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = sectorProfile.heroTagline,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.82f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -710,154 +642,59 @@ private fun SectorHeroBannerCard(
 }
 
 @Composable
-private fun LiveClockDateCard(
-    timeText: String,
-    dateText: String,
-    primaryColor: Color,
-    compact: Boolean = false,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = NavyPrimaryDark),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-        modifier = modifier
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (compact) Modifier else Modifier.fillMaxHeight())
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(Color(0xFF072357), primaryColor, Color(0xFF0A327A))
-                    )
-                )
-                .padding(horizontal = 16.dp, vertical = if (compact) 12.dp else 16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (compact) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Schedule, contentDescription = null, tint = AmberBright, modifier = Modifier.size(22.dp))
-                        Text(
-                            text = timeText,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
-                        Text(
-                            text = dateText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.9f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            } else {
-                Column(
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Default.Schedule, contentDescription = null, tint = AmberBright, modifier = Modifier.size(28.dp))
-                        Text(
-                            text = timeText,
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
-                        Text(
-                            text = dateText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.92f),
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExecutiveGradientKpiCard(
+private fun CalmKpiCard(
     title: String,
     value: String,
     icon: ImageVector,
-    colors: List<Color>,
+    accentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.horizontalGradient(colors))
-                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Surface(
+                color = accentColor.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.size(40.dp)
             ) {
-                Surface(
-                    color = Color.White.copy(alpha = 0.22f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = title,
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = value,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(20.dp)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -865,62 +702,54 @@ private fun ExecutiveGradientKpiCard(
 }
 
 @Composable
-private fun ExecutiveModuleCard(
+private fun CalmModuleGridTile(
     data: ExecutiveModuleCardData,
-    isLocked: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
         modifier = modifier
-            .alpha(if (isLocked) 0.68f else 1f)
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = 98.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .testTag(data.tag),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(
-            1.dp,
-            if (data.isAlert) StatusDanger.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            BtpUnifiedModuleIcon(
-                icon = data.icon,
-                isAlert = data.isAlert,
-                accentColor = data.accentColor,
-                size = 42.dp
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = data.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Box {
+                BtpUnifiedModuleIcon(
+                    icon = data.icon,
+                    isAlert = false,
+                    accentColor = data.accentColor,
+                    size = 44.dp
                 )
-                Text(
-                    text = data.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (data.isAlert) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(AmberSecondary)
+                    )
+                }
             }
-            Icon(
-                imageVector = if (isLocked) Icons.Filled.Lock else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = if (isLocked) StatusDanger.copy(alpha = 0.75f) else NavyPrimary.copy(alpha = 0.65f),
-                modifier = Modifier.size(18.dp)
+            Text(
+                text = data.title,
+                style = MaterialTheme.typography.labelMedium.copy(lineHeight = 15.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -939,16 +768,15 @@ private fun SectorProjectsOverviewCard(
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(NavyPrimary)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -956,26 +784,27 @@ private fun SectorProjectsOverviewCard(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(
                     onClick = onViewAll,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = viewAllLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AmberBright,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AmberSecondary,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 val topProjects = uiState.recentProjects.take(2)
                 if (topProjects.isEmpty()) {
@@ -988,21 +817,22 @@ private fun SectorProjectsOverviewCard(
                     topProjects.forEach { proj ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { onOpenProject(proj.id, proj.name) }
+                                .padding(vertical = 2.dp)
                         ) {
                             Image(
                                 painter = painterResource(id = sectorProfile.heroBannerRes),
                                 contentDescription = proj.name,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(54.dp)
+                                    .size(48.dp)
                                     .clip(RoundedCornerShape(10.dp))
                             )
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1011,7 +841,7 @@ private fun SectorProjectsOverviewCard(
                                     Text(
                                         text = proj.name,
                                         style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
@@ -1028,7 +858,7 @@ private fun SectorProjectsOverviewCard(
                                         progress = { (proj.progressPercent / 100f).coerceIn(0f, 1f) },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(7.dp)
+                                            .height(6.dp)
                                             .clip(CircleShape),
                                         color = StatusSuccess,
                                         trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -1036,16 +866,10 @@ private fun SectorProjectsOverviewCard(
                                     Text(
                                         text = "${proj.progressPercent}%",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.ExtraBold
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Text(
-                                    text = "${proj.clientName} • ${proj.endDate}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -1075,8 +899,8 @@ private fun SectorStatisticsDonutCard(
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onOpenReports)
@@ -1085,40 +909,40 @@ private fun SectorStatisticsDonutCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(NavyPrimary)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(projectsLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${uiState.totalProjectsCount}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                    Text("${uiState.totalProjectsCount}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(overdueLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${uiState.overdueTasksCount}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = StatusDanger)
+                    Text("${uiState.overdueTasksCount}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AmberSecondary)
                 }
 
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(86.dp)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(82.dp)) {
                     val completedSweep = (uiState.completedProjectsCount.toFloat() / totalCount) * 360f
                     val activeSweep = (uiState.activeProjectsCount.toFloat() / totalCount) * 360f
                     val overdueSweep = (uiState.overdueTasksCount.toFloat() / totalCount) * 360f
                     val trackBg = MaterialTheme.colorScheme.surfaceVariant
-                    Canvas(modifier = Modifier.size(76.dp)) {
-                        val stroke = 10.dp.toPx()
+                    Canvas(modifier = Modifier.size(72.dp)) {
+                        val stroke = 9.dp.toPx()
                         drawArc(trackBg, 0f, 360f, false, style = Stroke(stroke))
                         var angle = -90f
                         if (completedSweep > 0f) {
@@ -1136,7 +960,7 @@ private fun SectorStatisticsDonutCard(
                     Text(
                         text = "$completionPct%",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.Bold
                     )
                 }
 
@@ -1158,7 +982,7 @@ private fun LegendCountRow(color: Color, label: String, count: Int) {
     ) {
         Box(
             modifier = Modifier
-                .size(9.dp)
+                .size(8.dp)
                 .clip(CircleShape)
                 .background(color)
         )
@@ -1170,7 +994,7 @@ private fun LegendCountRow(color: Color, label: String, count: Int) {
         Text(
             text = "$count",
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.ExtraBold
+            fontWeight = FontWeight.Bold
         )
     }
 }
@@ -1187,16 +1011,15 @@ private fun UpcomingTasksAndAlertsCard(
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(NavyPrimary)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -1204,33 +1027,35 @@ private fun UpcomingTasksAndAlertsCard(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(
                     onClick = onViewAll,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = viewAllLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AmberBright,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AmberSecondary,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 uiState.upcomingTasks.take(3).forEachIndexed { idx, task ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { onOpenTask(task.id, task.title) },
+                            .clickable { onOpenTask(task.id, task.title) }
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -1242,13 +1067,13 @@ private fun UpcomingTasksAndAlertsCard(
                             Icon(
                                 imageVector = Icons.Default.CalendarMonth,
                                 contentDescription = null,
-                                tint = NavyPrimary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = task.title,
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1267,26 +1092,26 @@ private fun UpcomingTasksAndAlertsCard(
 
                 uiState.alerts.firstOrNull()?.let { firstAlert ->
                     Surface(
-                        color = StatusDangerBg,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.WarningAmber,
+                                imageVector = Icons.Default.Info,
                                 contentDescription = null,
-                                tint = if (firstAlert.isUrgent) StatusDanger else StatusWarning,
+                                tint = StatusWarning,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = "${firstAlert.subject} • ${firstAlert.detailPrimary}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (firstAlert.isUrgent) StatusDanger else StatusWarning,
-                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

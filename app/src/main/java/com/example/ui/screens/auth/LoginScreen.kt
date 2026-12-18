@@ -30,16 +30,21 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OfflineBolt
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -54,6 +59,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -99,6 +105,9 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import com.example.core.localization.cloudStringsFor
+import com.example.data.local.entity.BtpConstants
+import com.example.ui.components.BtpDropdownField
+import com.example.ui.components.BtpInputField
 
 @Composable
 fun LoginScreen(
@@ -110,7 +119,11 @@ fun LoginScreen(
     onLoginDemo: (phone: String, password: String, rememberMe: Boolean) -> Unit,
     onGoogleSignIn: (Context) -> Unit,
     onAttemptAutoSignIn: (Context) -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    onRegister: (fullName: String, phone: String, role: String, password: String, rememberMe: Boolean) -> Unit = { _, _, _, _, _ -> },
+    onBackToWelcome: (() -> Unit)? = null,
+    onOpenCompanyRegistration: (() -> Unit)? = null,
+    onRecoverPassword: (identifier: String, verificationKey: String, newPassword: String, onResult: (Boolean, String) -> Unit) -> Unit = { _, _, _, cb -> cb(false, "") }
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -120,6 +133,8 @@ fun LoginScreen(
     var rememberMe by rememberSaveable { mutableStateOf(true) }
     var showPassword by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showRegisterDialog by remember { mutableStateOf(false) }
+    var showRecoveryDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         onAttemptAutoSignIn(context)
@@ -192,19 +207,34 @@ fun LoginScreen(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Start
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (onBackToWelcome != null) {
+                                IconButton(
+                                    onClick = onBackToWelcome,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("login_back_to_welcome")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = strings.close,
+                                        tint = NavyPrimary
+                                    )
+                                }
+                            }
                             OfflineSecurityBadge(text = strings.offlineBadge)
                         }
 
                         BtpVerticalBrandLockup(
-                            subtitle = strings.loginSubtitle,
+                            subtitle = "One Platform • Multi-Business",
                             onDarkBackground = false,
                             emblemSize = 124.dp
                         )
 
                         Text(
-                            text = "BTP MANAGER • $companyName",
+                            text = "VELTRON MANAGER • $companyName",
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White,
                             fontWeight = FontWeight.Bold
@@ -264,6 +294,12 @@ fun LoginScreen(
                             googleSignInSubtitle = cloudStrings.googleSignInSubtitle,
                             googleErrText = cloudStrings.errGoogleSignInFailed,
                             onGoogleSignIn = { onGoogleSignIn(context) },
+                            onOpenRegister = {
+                                onClearError()
+                                showRegisterDialog = true
+                            },
+                            onOpenCompanyRegistration = onOpenCompanyRegistration,
+                            onForgotPassword = { showRecoveryDialog = true },
                             onSubmitLogin = submitLogin,
                             onDemoLogin = { demoPhone, demoPass ->
                                 phone = demoPhone
@@ -298,10 +334,30 @@ fun LoginScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OfflineSecurityBadge(
-                            text = strings.offlineBadge,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.weight(1f, fill = false)
-                        )
+                        ) {
+                            if (onBackToWelcome != null) {
+                                IconButton(
+                                    onClick = onBackToWelcome,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("login_back_to_welcome")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = strings.close,
+                                        tint = Color.White
+                                    )
+                                }
+                            }
+                            OfflineSecurityBadge(
+                                text = strings.offlineBadge,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         LanguageSelectorPill(
                             currentLanguage = currentLanguage,
@@ -310,15 +366,15 @@ fun LoginScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     BtpVerticalBrandLockup(
                         subtitle = companyName,
                         onDarkBackground = true,
-                        emblemSize = 94.dp
+                        emblemSize = 88.dp
                     )
 
-                    Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
                     LoginFormContent(
                         phone = phone,
@@ -340,6 +396,12 @@ fun LoginScreen(
                         googleSignInSubtitle = cloudStrings.googleSignInSubtitle,
                         googleErrText = cloudStrings.errGoogleSignInFailed,
                         onGoogleSignIn = { onGoogleSignIn(context) },
+                        onOpenRegister = {
+                            onClearError()
+                            showRegisterDialog = true
+                        },
+                        onOpenCompanyRegistration = onOpenCompanyRegistration,
+                        onForgotPassword = { showRecoveryDialog = true },
                         onSubmitLogin = submitLogin,
                         onDemoLogin = { demoPhone, demoPass ->
                             phone = demoPhone
@@ -366,14 +428,120 @@ fun LoginScreen(
             onDismiss = { showLanguageDialog = false }
         )
     }
+
+    if (showRegisterDialog) {
+        var regName by rememberSaveable { mutableStateOf("") }
+        var regPhone by rememberSaveable { mutableStateOf("") }
+        var regRole by rememberSaveable { mutableStateOf(BtpConstants.userRoles.first()) }
+        var regPass by rememberSaveable { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showRegisterDialog = false },
+            title = { Text("إنشاء حساب جديد", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "سجّل اسمك ورقم هاتفك وكلمة المرور للدخول مباشرة إلى النظام.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    BtpInputField(value = regName, onValueChange = { regName = it }, label = strings.fullNameLabel)
+                    BtpInputField(value = regPhone, onValueChange = { regPhone = it }, label = strings.phoneLabel, keyboardType = KeyboardType.Phone)
+                    BtpDropdownField(
+                        label = strings.rolePermissionLabel,
+                        selectedValue = regRole,
+                        options = BtpConstants.userRoles,
+                        onOptionSelected = { regRole = it }
+                    )
+                    BtpInputField(value = regPass, onValueChange = { regPass = it }, label = strings.passwordMin4Label)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRegisterDialog = false
+                        onRegister(regName, regPhone, regRole, regPass, rememberMe)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary, contentColor = Color.White),
+                    modifier = Modifier.testTag("register_submit_button")
+                ) {
+                    Text("إنشاء والدخول")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showRegisterDialog = false }) {
+                    Text(strings.cancel)
+                }
+            }
+        )
+    }
+
+    if (showRecoveryDialog) {
+        var recId by rememberSaveable { mutableStateOf(phone) }
+        var recKey by rememberSaveable { mutableStateOf("") }
+        var recNewPass by rememberSaveable { mutableStateOf("") }
+        var recMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showRecoveryDialog = false },
+            title = { Text("استرجاع كلمة المرور", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "أدخل رقم الهاتف أو اسم المستخدم مع الاسم الكامل أو رمز الاسترجاع لتعيين كلمة مرور جديدة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    BtpInputField(value = recId, onValueChange = { recId = it }, label = "الهاتف أو اسم المستخدم")
+                    BtpInputField(value = recKey, onValueChange = { recKey = it }, label = "الاسم الكامل أو رمز الاسترجاع")
+                    BtpInputField(value = recNewPass, onValueChange = { recNewPass = it }, label = strings.newPasswordLabel)
+                    recMessage?.let { (ok, msg) ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (ok) Color(0xFF16A34A) else StatusDanger
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRecoverPassword(recId, recKey, recNewPass) { ok, msg ->
+                            recMessage = ok to msg
+                            if (ok) {
+                                phone = recId
+                                password = recNewPass
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary, contentColor = Color.White),
+                    modifier = Modifier.testTag("recover_password_submit_btn")
+                ) {
+                    Text("تحديث كلمة المرور")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showRecoveryDialog = false }) {
+                    Text(strings.close)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun ConstructionBackdropWithWaves() {
     Box(modifier = Modifier.fillMaxSize()) {
         Image(
-            painter = painterResource(id = R.drawable.img_btp_site_hero),
-            contentDescription = "BTP Manager Construction Site",
+            painter = painterResource(id = R.drawable.img_veltron_welcome_hero_1797598804457),
+            contentDescription = "VELTRON MANAGER",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
@@ -499,6 +667,9 @@ private fun LoginFormContent(
     googleSignInSubtitle: String,
     googleErrText: String,
     onGoogleSignIn: () -> Unit,
+    onOpenRegister: () -> Unit,
+    onOpenCompanyRegistration: (() -> Unit)?,
+    onForgotPassword: () -> Unit,
     onSubmitLogin: () -> Unit,
     onDemoLogin: (String, String) -> Unit,
     modifier: Modifier = Modifier
@@ -618,22 +789,43 @@ private fun LoginFormContent(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Checkbox(
-                checked = rememberMe,
-                onCheckedChange = onRememberMeChange,
-                colors = CheckboxDefaults.colors(
-                    checkedColor = AmberSecondary,
-                    uncheckedColor = Color.White.copy(alpha = 0.8f),
-                    checkmarkColor = Color.White
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = rememberMe,
+                    onCheckedChange = onRememberMeChange,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = AmberSecondary,
+                        uncheckedColor = Color.White.copy(alpha = 0.8f),
+                        checkmarkColor = Color.White
+                    )
                 )
-            )
-            Text(
-                text = strings.rememberMe,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.92f)
-            )
+                Text(
+                    text = strings.rememberMe,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.92f)
+                )
+            }
+            TextButton(
+                onClick = onForgotPassword,
+                modifier = Modifier.testTag("forgot_password_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Key,
+                    contentDescription = null,
+                    tint = AmberBright,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "نسيت كلمة المرور؟",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AmberBright,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         AnimatedVisibility(visible = uiState.errorMessage != null) {
@@ -708,6 +900,74 @@ private fun LoginFormContent(
             }
         }
 
+        // Compact Side-by-Side Secondary Registration Actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onOpenRegister,
+                enabled = !uiState.isLoading,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, AmberBright.copy(alpha = 0.65f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color.White.copy(alpha = 0.08f),
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("open_register_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PersonAdd,
+                    contentDescription = null,
+                    tint = AmberBright,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "حساب موظف",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (onOpenCompanyRegistration != null) {
+                OutlinedButton(
+                    onClick = onOpenCompanyRegistration,
+                    enabled = !uiState.isLoading,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.08f),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("login_open_company_registration_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Apartment,
+                        contentDescription = null,
+                        tint = AmberBright,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "تسجيل شركة",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
         // Primary Cloud Sync Sign-In with Google (Credential Manager)
         Button(
             onClick = onGoogleSignIn,
@@ -717,10 +977,10 @@ private fun LoginFormContent(
                 containerColor = Color.White,
                 contentColor = NavyPrimary
             ),
-            elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp),
+            elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
+                .heightIn(min = 50.dp)
                 .testTag("login_google_button")
         ) {
             Icon(
@@ -730,114 +990,107 @@ private fun LoginFormContent(
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = googleSignInText,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Collapsible Quick Demo Access (keeps the login screen calm and focused)
+        var showDemoAccounts by remember { mutableStateOf(false) }
+        TextButton(
+            onClick = { showDemoAccounts = !showDemoAccounts },
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+            Text(
+                text = strings.quickDemoTitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.78f),
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        AnimatedVisibility(visible = showDemoAccounts) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onDemoLogin("0550000001", "123456") },
+                        enabled = !uiState.isLoading,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White.copy(alpha = 0.12f),
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("demo_login_admin_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AdminPanelSettings,
+                            contentDescription = null,
+                            tint = AmberBright,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.demoAdminButton,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { onDemoLogin("0550000002", "123456") },
+                        enabled = !uiState.isLoading,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White.copy(alpha = 0.12f),
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("demo_login_engineer_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Engineering,
+                            contentDescription = null,
+                            tint = AmberBright,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.demoEngineerButton,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 Text(
-                    text = googleSignInText,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = googleSignInSubtitle,
+                    text = strings.demoCredentialsHint,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF475569),
-                    maxLines = 1,
+                    color = Color.White.copy(alpha = 0.7f),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
-
-        // Clean Divider & Quick Demo Access Pill Buttons
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp)
-        ) {
-            HorizontalDivider(
-                modifier = Modifier.weight(1f),
-                color = Color.White.copy(alpha = 0.28f)
-            )
-            Text(
-                text = strings.quickDemoTitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.85f),
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 12.dp)
-            )
-            HorizontalDivider(
-                modifier = Modifier.weight(1f),
-                color = Color.White.copy(alpha = 0.28f)
-            )
-        }
-
-        // Pure White Pill Primary Demo Login Button (Mirrors the bottom white pill CTA of the mockup)
-        Button(
-            onClick = { onDemoLogin("0550000001", "123456") },
-            enabled = !uiState.isLoading,
-            shape = RoundedCornerShape(50),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color.White,
-                contentColor = NavyPrimary
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 50.dp)
-                .testTag("demo_login_admin_button")
-        ) {
-            Icon(
-                imageVector = Icons.Default.AdminPanelSettings,
-                contentDescription = null,
-                tint = AmberSecondary,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = strings.demoAdminButton,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        OutlinedButton(
-            onClick = { onDemoLogin("0550000002", "123456") },
-            enabled = !uiState.isLoading,
-            shape = RoundedCornerShape(50),
-            border = BorderStroke(1.25.dp, Color.White.copy(alpha = 0.5f)),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = Color.White.copy(alpha = 0.08f),
-                contentColor = Color.White
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("demo_login_engineer_button")
-        ) {
-            Icon(
-                imageVector = Icons.Default.Engineering,
-                contentDescription = null,
-                tint = AmberBright,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = strings.demoEngineerButton,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Text(
-            text = strings.demoCredentialsHint,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.72f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }

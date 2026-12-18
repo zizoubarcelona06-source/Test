@@ -14,8 +14,11 @@ import com.example.data.local.entity.FinancialLedgerEntity
 import com.example.data.local.entity.PayrollBatchEntity
 import com.example.data.local.entity.PayrollPaymentEntity
 import com.example.data.local.entity.PayrollWorkerItemEntity
+import com.example.data.local.entity.ProfessionalDocumentRequestEntity
 import com.example.data.local.entity.ProjectTenderEntity
+import com.example.data.local.entity.PurchaseOrderEntity
 import com.example.data.local.entity.SiteDailyLogEntity
+import com.example.data.local.entity.StockMovementEntity
 import com.example.data.local.entity.VehicleEntity
 import com.example.data.local.entity.VehicleTripLogEntity
 import com.example.data.local.entity.WarehouseEntity
@@ -312,4 +315,79 @@ interface CurrencyRateDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(rates: List<CurrencyRateEntity>)
+}
+
+@Dao
+interface StockMovementDao {
+    @Query("SELECT * FROM stock_movements WHERE companyId = :companyId ORDER BY date DESC, id DESC")
+    fun observeByCompany(companyId: String): Flow<List<StockMovementEntity>>
+
+    @Query("SELECT * FROM stock_movements WHERE materialId = :materialId ORDER BY date DESC, id DESC")
+    fun observeForMaterial(materialId: Long): Flow<List<StockMovementEntity>>
+
+    @Query("SELECT * FROM stock_movements WHERE companyId = :companyId ORDER BY id ASC")
+    suspend fun getAllByCompany(companyId: String): List<StockMovementEntity>
+
+    @Query("SELECT * FROM stock_movements ORDER BY id ASC")
+    suspend fun getAll(): List<StockMovementEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(movement: StockMovementEntity): Long
+
+    @Delete
+    suspend fun delete(movement: StockMovementEntity)
+}
+
+@Dao
+interface PurchaseOrderDao {
+    @Query("SELECT * FROM purchase_orders WHERE companyId = :companyId ORDER BY orderDate DESC, id DESC")
+    fun observeByCompany(companyId: String): Flow<List<PurchaseOrderEntity>>
+
+    @Query("SELECT COUNT(*) FROM purchase_orders WHERE companyId = :companyId")
+    suspend fun countByCompany(companyId: String): Int
+
+    @Query("SELECT * FROM purchase_orders WHERE companyId = :companyId ORDER BY id ASC")
+    suspend fun getAllByCompany(companyId: String): List<PurchaseOrderEntity>
+
+    @Query("SELECT * FROM purchase_orders ORDER BY id ASC")
+    suspend fun getAll(): List<PurchaseOrderEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(order: PurchaseOrderEntity): Long
+
+    @Update
+    suspend fun update(order: PurchaseOrderEntity)
+
+    @Delete
+    suspend fun delete(order: PurchaseOrderEntity)
+}
+
+@Dao
+interface ProfessionalDocumentRequestDao {
+    @Query("SELECT * FROM professional_document_requests WHERE companyId = :companyId ORDER BY requestedAt DESC, id DESC")
+    fun observeByCompany(companyId: String): Flow<List<ProfessionalDocumentRequestEntity>>
+
+    @Query("SELECT * FROM professional_document_requests WHERE employeeId = :employeeId ORDER BY requestedAt DESC, id DESC")
+    fun observeForEmployee(employeeId: Long): Flow<List<ProfessionalDocumentRequestEntity>>
+
+    @Query("SELECT * FROM professional_document_requests WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ProfessionalDocumentRequestEntity?
+
+    @Query("SELECT COUNT(*) FROM professional_document_requests WHERE companyId = :companyId")
+    suspend fun countByCompany(companyId: String): Int
+
+    @Query("SELECT * FROM professional_document_requests WHERE companyId = :companyId ORDER BY id ASC")
+    suspend fun getAllByCompany(companyId: String): List<ProfessionalDocumentRequestEntity>
+
+    @Query("SELECT * FROM professional_document_requests ORDER BY id ASC")
+    suspend fun getAll(): List<ProfessionalDocumentRequestEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(req: ProfessionalDocumentRequestEntity): Long
+
+    @Update
+    suspend fun update(req: ProfessionalDocumentRequestEntity)
+
+    @Delete
+    suspend fun delete(req: ProfessionalDocumentRequestEntity)
 }

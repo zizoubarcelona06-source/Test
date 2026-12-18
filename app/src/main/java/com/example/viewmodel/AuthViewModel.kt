@@ -276,6 +276,68 @@ class AuthViewModel(
         }
     }
 
+    fun registerCompanyWithAdmin(
+        companyName: String,
+        sectorCode: String,
+        currencySymbol: String,
+        adminFullName: String,
+        adminPhone: String,
+        adminPassword: String,
+        recoveryHint: String = "",
+        customSectorTitle: String = "",
+        customSectorTagline: String = "",
+        rememberMe: Boolean = true
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
+            val result = repository.createCompanyWithAdmin(
+                companyName = companyName,
+                sectorCode = sectorCode,
+                currencySymbol = currencySymbol,
+                adminFullName = adminFullName,
+                adminPhone = adminPhone,
+                adminPassword = adminPassword,
+                recoveryHint = recoveryHint,
+                customSectorTitle = customSectorTitle,
+                customSectorTagline = customSectorTagline,
+                seedSampleData = true
+            )
+            result.onSuccess { (ws, adminUser) ->
+                sessionManager.setActiveCompanyAndSector(
+                    companyId = ws.id,
+                    companyName = ws.name,
+                    currencySymbol = ws.currencySymbol,
+                    sectorCode = ws.sectorCode,
+                    inviteCode = ws.inviteCode
+                )
+                sessionManager.saveLoginSession(adminUser.id, rememberMe)
+                registerDevice(adminUser.id)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        currentUser = adminUser,
+                        errorMessage = null,
+                        statusMessage = "MSG_COMPANY_CREATED"
+                    )
+                }
+            }.onFailure { err ->
+                val key = when (err.message) {
+                    "ERR_USER_EXISTS" -> "ERR_USER_EXISTS"
+                    "ERR_CREATE_USER_FIELDS" -> "ERR_CREATE_USER_FIELDS"
+                    else -> "ERR_GENERIC_AUTH"
+                }
+                _uiState.update { it.copy(isLoading = false, errorMessage = key) }
+            }
+        }
+    }
+
+    fun updateWorkspaceEnabledModules(companyId: String, enabledModulesCsv: String) {
+        viewModelScope.launch {
+            repository.updateWorkspaceModules(companyId, enabledModulesCsv)
+            _uiState.update { it.copy(statusMessage = "MSG_COMPANY_SAVED") }
+        }
+    }
+
     fun switchActiveCompany(workspace: CompanyWorkspaceEntity) {
         viewModelScope.launch {
             repository.setActiveCompanyId(workspace.id)
@@ -351,27 +413,40 @@ class AuthViewModel(
         }
     }
 
+    private fun normalizeDigits(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            when (ch) {
+                in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
     fun login(phoneOrUsername: String, password: String, rememberMe: Boolean) {
-        val cleanedId = phoneOrUsername.trim().replace(" ", "").replace("-", "")
+        val cleanedId = normalizeDigits(phoneOrUsername).trim().replace(" ", "").replace("-", "")
+        val normalizedPass = normalizeDigits(password)
         if (cleanedId.isEmpty()) {
             _uiState.update { it.copy(errorMessage = "ERR_EMPTY_PHONE") }
             return
         }
-        val isUsernameFallback = cleanedId.equals("admin", ignoreCase = true) ||
+        val isUsernameOrNameFallback = cleanedId.equals("admin", ignoreCase = true) ||
             cleanedId.equals("engineer", ignoreCase = true) ||
             cleanedId.any { it.isLetter() }
-        if (!isUsernameFallback) {
+        if (!isUsernameOrNameFallback) {
             val digitsOnly = cleanedId.removePrefix("+")
             if (digitsOnly.length < 8 || !digitsOnly.all { it.isDigit() }) {
                 _uiState.update { it.copy(errorMessage = "ERR_INVALID_PHONE") }
                 return
             }
         }
-        if (password.isBlank()) {
+        if (normalizedPass.isBlank()) {
             _uiState.update { it.copy(errorMessage = "ERR_EMPTY_PASSWORD") }
             return
         }
-        if (password.length < 4) {
+        if (normalizedPass.length < 4) {
             _uiState.update { it.copy(errorMessage = "ERR_SHORT_PASSWORD") }
             return
         }
@@ -379,14 +454,25 @@ class AuthViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
-                when (val result = repository.authenticate(cleanedId, password)) {
+                when (val result = repository.authenticate(phoneOrUsername, normalizedPass)) {
                     is AuthResult.Success -> {
-                        sessionManager.saveLoginSession(result.user.id, rememberMe)
-                        registerDevice(result.user.id)
+                        val user = result.user
+                        val ws = repository.getCompanyWorkspace(user.companyId)
+                        if (ws != null) {
+                            sessionManager.setActiveCompanyAndSector(
+                                companyId = ws.id,
+                                companyName = ws.name,
+                                currencySymbol = ws.currencySymbol,
+                                sectorCode = ws.sectorCode,
+                                inviteCode = ws.inviteCode
+                            )
+                        }
+                        sessionManager.saveLoginSession(user.id, rememberMe)
+                        registerDevice(user.id)
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
-                                currentUser = result.user,
+                                currentUser = user,
                                 errorMessage = null,
                                 statusMessage = null
                             )
@@ -409,6 +495,93 @@ class AuthViewModel(
                         errorMessage = "ERR_GENERIC_AUTH"
                     )
                 }
+            }
+        }
+    }
+
+    fun recoverPassword(
+        phoneOrUsername: String,
+        verificationKey: String,
+        newPassword: String,
+        onComplete: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = repository.recoverPassword(phoneOrUsername, verificationKey, newPassword)
+            res.onSuccess {
+                _uiState.update { it.copy(statusMessage = "MSG_PASSWORD_UPDATED", errorMessage = null) }
+                onComplete(true, "تم تحديث كلمة المرور بنجاح، يمكنك الدخول الآن")
+            }.onFailure { err ->
+                val msg = when (err.message) {
+                    "ERR_RECOVERY_NOT_FOUND" -> "لم يتم العثور على حساب بهذا الرقم أو اسم المستخدم"
+                    "ERR_RECOVERY_MISMATCH" -> "بيانات التحقق (الاسم الكامل أو تلميح الاسترجاع) غير مطابقة"
+                    else -> "تأكد من إدخال جميع الحقول وكلمة مرور من 4 أحرف على الأقل"
+                }
+                onComplete(false, msg)
+            }
+        }
+    }
+
+    fun registerAccount(
+        fullName: String,
+        phone: String,
+        role: String,
+        password: String,
+        rememberMe: Boolean = true
+    ) {
+        val cleanName = fullName.trim()
+        val cleanPhone = normalizeDigits(phone).trim().replace(" ", "").replace("-", "")
+        val digitsOnly = cleanPhone.removePrefix("+")
+        val cleanPass = normalizeDigits(password)
+
+        if (cleanName.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "يرجى إدخال الاسم الكامل") }
+            return
+        }
+        if (digitsOnly.length < 8 || !digitsOnly.all { it.isDigit() }) {
+            _uiState.update { it.copy(errorMessage = "ERR_INVALID_PHONE") }
+            return
+        }
+        if (cleanPass.length < 4) {
+            _uiState.update { it.copy(errorMessage = "ERR_SHORT_PASSWORD") }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val baseUsername = "u_${digitsOnly.takeLast(8)}"
+                var result = repository.createUser(cleanName, baseUsername, cleanPhone, role, cleanPass)
+                if (result.isFailure && result.exceptionOrNull()?.message?.contains("مسجل") == false) {
+                    result = repository.createUser(
+                        cleanName,
+                        "${baseUsername}_${System.currentTimeMillis() % 1000}",
+                        cleanPhone,
+                        role,
+                        cleanPass
+                    )
+                }
+                result.onSuccess { userId ->
+                    val createdUser = repository.getUserById(userId)
+                    if (createdUser != null) {
+                        sessionManager.saveLoginSession(createdUser.id, rememberMe)
+                        registerDevice(createdUser.id)
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                currentUser = createdUser,
+                                errorMessage = null,
+                                statusMessage = "MSG_USER_CREATED"
+                            )
+                        }
+                    } else {
+                        _uiState.update { it.copy(isLoading = false, errorMessage = "ERR_GENERIC_AUTH") }
+                    }
+                }.onFailure { err ->
+                    val key = if (err.message?.contains("مسجل") == true) "ERR_USER_EXISTS" else "ERR_GENERIC_AUTH"
+                    _uiState.update { it.copy(isLoading = false, errorMessage = key) }
+                }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isLoading = false, errorMessage = "ERR_GENERIC_AUTH") }
             }
         }
     }
@@ -479,14 +652,29 @@ class AuthViewModel(
         }
     }
 
-    fun createUser(fullName: String, username: String, phone: String, role: String, password: String) {
+    fun createUser(
+        fullName: String,
+        username: String,
+        phone: String,
+        role: String,
+        password: String,
+        assignedProjectName: String = ""
+    ) {
         val cleanPhone = phone.trim().replace(" ", "").replace("-", "")
         if (fullName.isBlank() || username.isBlank() || cleanPhone.length < 8 || password.length < 4) {
             _uiState.update { it.copy(errorMessage = "ERR_CREATE_USER_FIELDS") }
             return
         }
         viewModelScope.launch {
-            val result = repository.createUser(fullName, username, cleanPhone, role, password)
+            val result = repository.createUser(
+                fullName = fullName,
+                username = username,
+                phone = cleanPhone,
+                role = role,
+                password = password,
+                companyId = repository.activeCompanyId.value,
+                assignedProjectName = assignedProjectName
+            )
             result.onSuccess {
                 _uiState.update { it.copy(statusMessage = "MSG_USER_CREATED", errorMessage = null) }
             }.onFailure {

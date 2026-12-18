@@ -1,9 +1,12 @@
 package com.example
 
+import com.example.core.sector.VeltronModuleKey
+import com.example.core.sector.VeltronModuleRegistry
 import com.example.core.security.RolePermissionPolicy
 import com.example.core.update.AppUpdateHelper
 import com.example.core.update.RemoteReleaseInfo
 import com.example.core.util.CurrencyAndWordsHelper
+import com.example.data.local.entity.CompanyWorkspaceEntity
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.InvoiceEntity
 import com.example.data.local.entity.PayrollBatchEntity
@@ -180,5 +183,39 @@ class BtpEnterpriseUnitTest {
         )
         assertTrue(AppUpdateHelper.isUpdateAvailable(release, currentVersionCode = 2, currentVersionName = "2.0"))
         assertFalse(AppUpdateHelper.isUpdateAvailable(release.copy(versionCode = 2, versionName = "2.0"), currentVersionCode = 2, currentVersionName = "2.0"))
+    }
+
+    @Test
+    fun veltron_module_registry_hides_unrelated_sector_modules_and_enforces_rbac() {
+        val adminPerms = RolePermissionPolicy.permissionsFor("المدير العام")
+        val workerPerms = RolePermissionPolicy.permissionsFor("العامل")
+
+        val transportWorkspace = CompanyWorkspaceEntity(
+            id = "comp_trp",
+            name = "نقل سريع",
+            sectorCode = "TRANSPORT",
+            enabledModulesCsv = VeltronModuleRegistry.defaultCsvForSector("TRANSPORT")
+        )
+        val transportModules = VeltronModuleRegistry.visibleModulesFor(transportWorkspace, adminPerms)
+        assertTrue(VeltronModuleKey.TRANSPORT in transportModules)
+        assertFalse(VeltronModuleKey.STOCK in transportModules)
+        assertFalse(VeltronModuleKey.EQUIPMENT in transportModules)
+
+        val electricityWorkspace = CompanyWorkspaceEntity(
+            id = "comp_elec",
+            name = "كهرباء الجنوب",
+            sectorCode = "ELECTRICITY",
+            enabledModulesCsv = VeltronModuleRegistry.defaultCsvForSector("ELECTRICITY")
+        )
+        val elecAdminModules = VeltronModuleRegistry.visibleModulesFor(electricityWorkspace, adminPerms)
+        assertTrue(VeltronModuleKey.EQUIPMENT in elecAdminModules)
+        assertFalse(VeltronModuleKey.TRANSPORT in elecAdminModules)
+
+        val elecWorkerModules = VeltronModuleRegistry.visibleModulesFor(electricityWorkspace, workerPerms)
+        assertTrue(VeltronModuleKey.HOME in elecWorkerModules)
+        assertTrue(VeltronModuleKey.MESSAGES in elecWorkerModules)
+        assertFalse(VeltronModuleKey.FINANCE in elecWorkerModules)
+        assertFalse(VeltronModuleKey.ACCOUNTING in elecWorkerModules)
+        assertFalse(VeltronModuleKey.INVOICES in elecWorkerModules)
     }
 }

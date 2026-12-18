@@ -70,17 +70,29 @@ interface UserAccountDao {
     @Query("SELECT * FROM user_accounts ORDER BY id ASC")
     fun observeAll(): Flow<List<UserAccountEntity>>
 
+    @Query("SELECT * FROM user_accounts WHERE companyId = :companyId ORDER BY id ASC")
+    fun observeByCompany(companyId: String): Flow<List<UserAccountEntity>>
+
+    @Query("SELECT * FROM user_accounts WHERE companyId = :companyId ORDER BY id ASC")
+    suspend fun getAllByCompany(companyId: String): List<UserAccountEntity>
+
     @Query("SELECT * FROM user_accounts WHERE username = :username LIMIT 1")
     suspend fun getByUsername(username: String): UserAccountEntity?
 
     @Query("SELECT * FROM user_accounts WHERE REPLACE(REPLACE(phone, ' ', ''), '-', '') = :identifier OR LOWER(username) = LOWER(:identifier) LIMIT 1")
     suspend fun getByPhoneOrUsername(identifier: String): UserAccountEntity?
 
+    @Query("SELECT * FROM user_accounts WHERE companyId = :companyId AND (REPLACE(REPLACE(phone, ' ', ''), '-', '') = :identifier OR LOWER(username) = LOWER(:identifier)) LIMIT 1")
+    suspend fun getByPhoneOrUsernameForCompany(identifier: String, companyId: String): UserAccountEntity?
+
     @Query("SELECT * FROM user_accounts WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): UserAccountEntity?
 
     @Query("SELECT COUNT(*) FROM user_accounts")
     suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM user_accounts WHERE companyId = :companyId")
+    suspend fun countByCompany(companyId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(user: UserAccountEntity): Long
@@ -469,6 +481,9 @@ interface ChatChannelDao {
     @Query("UPDATE chat_channels SET unreadCount = 0")
     suspend fun markAllRead()
 
+    @Query("UPDATE chat_channels SET unreadCount = 0 WHERE companyId = :companyId")
+    suspend fun markAllReadByCompany(companyId: String)
+
     @Query("UPDATE chat_channels SET lastMessagePreview = :preview, lastMessageAt = :timestamp, unreadCount = :unreadCount WHERE id = :channelId")
     suspend fun updateLastMessage(channelId: Long, preview: String, timestamp: Long, unreadCount: Int)
 }
@@ -481,11 +496,17 @@ interface ChatMessageDao {
     @Query("SELECT * FROM chat_messages ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<ChatMessageEntity>>
 
+    @Query("SELECT * FROM chat_messages WHERE companyId = :companyId ORDER BY timestamp DESC")
+    fun observeByCompany(companyId: String): Flow<List<ChatMessageEntity>>
+
     @Query("SELECT * FROM chat_messages WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ChatMessageEntity?
 
     @Query("SELECT * FROM chat_messages ORDER BY id ASC")
     suspend fun getAll(): List<ChatMessageEntity>
+
+    @Query("SELECT * FROM chat_messages WHERE companyId = :companyId ORDER BY id ASC")
+    suspend fun getAllByCompany(companyId: String): List<ChatMessageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: ChatMessageEntity): Long
@@ -498,6 +519,9 @@ interface ChatMessageDao {
 
     @Query("UPDATE chat_messages SET isRead = 1")
     suspend fun markAllMessagesRead()
+
+    @Query("UPDATE chat_messages SET isRead = 1 WHERE companyId = :companyId")
+    suspend fun markAllMessagesReadByCompany(companyId: String)
 
     @Query("UPDATE chat_messages SET syncStatus = :status WHERE id = :messageId")
     suspend fun updateSyncStatus(messageId: Long, status: String)
@@ -537,6 +561,9 @@ interface NotificationDao {
 
     @Query("UPDATE notifications SET isRead = 1")
     suspend fun markAllRead()
+
+    @Query("UPDATE notifications SET isRead = 1 WHERE companyId = :companyId")
+    suspend fun markAllReadByCompany(companyId: String)
 }
 
 @Dao

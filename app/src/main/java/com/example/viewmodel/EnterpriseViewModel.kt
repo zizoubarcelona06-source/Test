@@ -17,8 +17,11 @@ import com.example.data.local.entity.FinancialLedgerEntity
 import com.example.data.local.entity.PayrollBatchEntity
 import com.example.data.local.entity.PayrollPaymentEntity
 import com.example.data.local.entity.PayrollWorkerItemEntity
+import com.example.data.local.entity.ProfessionalDocumentRequestEntity
 import com.example.data.local.entity.ProjectTenderEntity
+import com.example.data.local.entity.PurchaseOrderEntity
 import com.example.data.local.entity.SiteDailyLogEntity
+import com.example.data.local.entity.StockMovementEntity
 import com.example.data.local.entity.VehicleEntity
 import com.example.data.local.entity.VehicleTripLogEntity
 import com.example.data.local.entity.WarehouseEntity
@@ -86,6 +89,15 @@ class EnterpriseViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val currencyRates: StateFlow<List<CurrencyRateEntity>> = extendedRepo.currencyRates
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val stockMovements: StateFlow<List<StockMovementEntity>> = extendedRepo.stockMovements
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val purchaseOrders: StateFlow<List<PurchaseOrderEntity>> = extendedRepo.purchaseOrders
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val documentRequests: StateFlow<List<ProfessionalDocumentRequestEntity>> = extendedRepo.documentRequests
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun clearFeedback() {
@@ -376,6 +388,91 @@ class EnterpriseViewModel(
                 onSuccess = { "تم استرجاع $it سجل من النسخة الاحتياطية بنجاح" },
                 onFailure = { "فشلت الاستعادة: ${it.message}" }
             )
+        }
+    }
+
+    // --- Stock Movements Ledger, Purchases & Worker Professional Documents ---
+    fun recordStockMovement(
+        materialId: Long,
+        movementType: String,
+        quantity: Double,
+        projectName: String = "",
+        supplierName: String = "",
+        warehouseName: String = "",
+        recordedBy: String = "",
+        notes: String = ""
+    ) {
+        viewModelScope.launch {
+            val res = extendedRepo.recordStockMovement(
+                materialId = materialId,
+                movementType = movementType,
+                quantity = quantity,
+                projectName = projectName,
+                supplierName = supplierName,
+                warehouseName = warehouseName,
+                recordedBy = recordedBy,
+                notes = notes
+            )
+            _feedbackMessage.value = res.fold(
+                onSuccess = { "تم تسجيل حركة المخزون (${it.materialName}: ${it.quantity} ${it.unit})" },
+                onFailure = { it.message ?: "تعذر تسجيل حركة المخزون" }
+            )
+        }
+    }
+
+    fun savePurchaseOrder(order: PurchaseOrderEntity, recordedBy: String) {
+        viewModelScope.launch {
+            extendedRepo.savePurchaseOrder(order, recordedBy)
+            _feedbackMessage.value = "تم تسجيل طلب الشراء (${order.materialName}) وتحديث المخزون والمالية"
+        }
+    }
+
+    fun submitDocumentRequest(
+        employee: EmployeeEntity,
+        documentType: String,
+        projectName: String,
+        requestedBy: String,
+        notes: String = "",
+        autoApprove: Boolean = false,
+        approverName: String = ""
+    ) {
+        viewModelScope.launch {
+            val saved = extendedRepo.submitDocumentRequest(
+                employee = employee,
+                documentType = documentType,
+                projectName = projectName,
+                requestedBy = requestedBy,
+                notes = notes,
+                autoApprove = autoApprove,
+                approverName = approverName
+            )
+            _feedbackMessage.value = if (autoApprove) {
+                "تم إصدار والمصادقة على ${saved.documentType} رقم ${saved.requestNumber}"
+            } else {
+                "تم إرسال طلب ${saved.documentType} رقم ${saved.requestNumber} للإدارة"
+            }
+        }
+    }
+
+    fun approveDocumentRequest(
+        request: ProfessionalDocumentRequestEntity,
+        approverName: String,
+        pdfPath: String = ""
+    ) {
+        viewModelScope.launch {
+            extendedRepo.approveDocumentRequest(request, approverName, pdfPath)
+            _feedbackMessage.value = "تمت المصادقة على الوثيقة ${request.requestNumber}"
+        }
+    }
+
+    fun rejectDocumentRequest(
+        request: ProfessionalDocumentRequestEntity,
+        approverName: String,
+        reason: String
+    ) {
+        viewModelScope.launch {
+            extendedRepo.rejectDocumentRequest(request, approverName, reason)
+            _feedbackMessage.value = "تم رفض الطلب ${request.requestNumber}"
         }
     }
 }

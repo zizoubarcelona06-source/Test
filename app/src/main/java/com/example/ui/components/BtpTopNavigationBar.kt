@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -80,7 +81,9 @@ fun BtpTopNavigationBar(
     syncSnapshot: SyncStatusSnapshot,
     sectorProfile: SectorProfile = SectorCatalog.resolve("BTP", currentLanguage),
     showBackButton: Boolean = false,
+    showDrawerButton: Boolean = false,
     onBackClick: () -> Unit = {},
+    onOpenDrawer: () -> Unit = {},
     onOpenCompanySwitcher: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenChat: () -> Unit,
@@ -106,20 +109,27 @@ fun BtpTopNavigationBar(
     )
 
     Surface(
-        color = NavyPrimary,
-        shadowElevation = 6.dp,
+        color = NavyPrimaryDark,
+        shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(headerGradient)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            NavyPrimaryDark,
+                            NavyPrimary
+                        )
+                    )
+                )
         ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 val isWide = maxWidth >= 700.dp
 
@@ -134,14 +144,12 @@ fun BtpTopNavigationBar(
                                 onClick = onBackClick,
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White.copy(alpha = 0.14f))
                                     .testTag("topbar_back_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = cs.backLabel,
-                                    tint = AmberBright
+                                    tint = Color.White
                                 )
                             }
                         }
@@ -149,6 +157,7 @@ fun BtpTopNavigationBar(
                             sectionTitle = sectionTitle,
                             companyName = companyName,
                             sectorProfile = sectorProfile,
+                            showBackButton = showBackButton,
                             onOpenCompanySwitcher = onOpenCompanySwitcher,
                             modifier = Modifier.weight(1.25f)
                         )
@@ -198,7 +207,7 @@ fun BtpTopNavigationBar(
                                 icon = Icons.Default.NotificationsNone,
                                 contentDescription = tb.notificationsTitle,
                                 badgeCount = unreadNotificationsCount,
-                                badgeColor = StatusDanger,
+                                badgeColor = AmberSecondary,
                                 onClick = onOpenNotifications,
                                 tag = "topbar_notifications_button"
                             )
@@ -219,113 +228,92 @@ fun BtpTopNavigationBar(
 
                             IconButton(
                                 onClick = onOpenSettings,
-                                modifier = Modifier.testTag("topbar_settings_button")
+                                modifier = Modifier.size(48.dp).testTag("topbar_settings_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Settings,
                                     contentDescription = strings.companyThemeSettingsTitle,
-                                    tint = Color.White.copy(alpha = 0.9f)
+                                    tint = Color.White.copy(alpha = 0.88f)
                                 )
                             }
 
                             IconButton(
                                 onClick = onLogout,
-                                modifier = Modifier.testTag("dashboard_lock_button")
+                                modifier = Modifier.size(48.dp).testTag("dashboard_lock_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Lock,
                                     contentDescription = strings.lockAndLogoutDesc,
-                                    tint = Color.White.copy(alpha = 0.9f)
+                                    tint = Color.White.copy(alpha = 0.88f)
                                 )
                             }
                         }
                     }
                 } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    // Calm Single-Row Smartphone Top App Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            if (showBackButton) {
-                                IconButton(
-                                    onClick = onBackClick,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color.White.copy(alpha = 0.14f))
-                                        .testTag("topbar_back_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = cs.backLabel,
-                                        tint = AmberBright,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                            }
-                            BrandAndCompanySwitcherCluster(
-                                sectionTitle = sectionTitle,
-                                companyName = companyName,
-                                sectorProfile = sectorProfile,
-                                onOpenCompanySwitcher = onOpenCompanySwitcher,
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        if (showBackButton) {
+                            IconButton(
+                                onClick = onBackClick,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("topbar_back_button")
                             ) {
-                                SyncStatusPillButton(
-                                    snapshot = syncSnapshot,
-                                    onClick = onOpenSyncStatus,
-                                    compact = true
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = cs.backLabel,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                LanguageChipButton(
-                                    language = currentLanguage,
-                                    contentDescription = strings.chooseLanguage,
-                                    showFullName = false,
-                                    onClick = onOpenLanguagePicker
-                                )
-                                UserProfileChip(
-                                    user = currentUser,
-                                    roleTranslated = tb.translateRole(currentUser?.role.orEmpty()),
-                                    onClick = onOpenProfile,
-                                    showName = false
+                            }
+                        } else if (showDrawerButton) {
+                            IconButton(
+                                onClick = onOpenDrawer,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("topbar_drawer_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = strings.navDashboard,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
                         }
 
+                        BrandAndCompanySwitcherCluster(
+                            sectionTitle = sectionTitle,
+                            companyName = companyName,
+                            sectorProfile = sectorProfile,
+                            showBackButton = showBackButton,
+                            onOpenCompanySwitcher = onOpenCompanySwitcher,
+                            modifier = Modifier.weight(1f)
+                        )
+
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
-                            GlobalSearchTriggerPill(
-                                hint = tb.globalSearchTitle,
+                            IconButton(
                                 onClick = onOpenGlobalSearch,
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .size(48.dp)
                                     .testTag("topbar_search_button")
-                            )
-
-                            QuickActionPillButton(
-                                label = null,
-                                onClick = onOpenQuickActions
-                            )
-
-                            TopBarBadgeIconButton(
-                                icon = Icons.Default.TaskAlt,
-                                contentDescription = tb.tasksCenterTitle,
-                                badgeCount = pendingTasksCount,
-                                badgeColor = AmberSecondary,
-                                onClick = onOpenTasksCenter,
-                                tag = "topbar_tasks_button"
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = tb.globalSearchTitle,
+                                    tint = Color.White.copy(alpha = 0.92f),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
 
                             TopBarBadgeIconButton(
                                 icon = Icons.Default.ChatBubbleOutline,
@@ -340,7 +328,7 @@ fun BtpTopNavigationBar(
                                 icon = Icons.Default.NotificationsNone,
                                 contentDescription = tb.notificationsTitle,
                                 badgeCount = unreadNotificationsCount,
-                                badgeColor = StatusDanger,
+                                badgeColor = AmberSecondary,
                                 onClick = onOpenNotifications,
                                 tag = "topbar_notifications_button"
                             )
@@ -352,12 +340,8 @@ fun BtpTopNavigationBar(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(AmberSecondary, AmberBright, AmberSecondary)
-                        )
-                    )
+                    .height(1.dp)
+                    .background(Color.White.copy(alpha = 0.12f))
             )
         }
     }
@@ -368,82 +352,57 @@ private fun BrandAndCompanySwitcherCluster(
     sectionTitle: String,
     companyName: String,
     sectorProfile: SectorProfile,
+    showBackButton: Boolean = false,
     onOpenCompanySwitcher: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onOpenCompanySwitcher)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .testTag("topbar_company_switcher_pill")
     ) {
-        Image(
-            painter = painterResource(id = sectorProfile.emblemRes),
-            contentDescription = sectorProfile.displayName,
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.White.copy(alpha = 0.14f))
-                .padding(4.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
+        if (!showBackButton) {
+            Image(
+                painter = painterResource(id = sectorProfile.emblemRes),
+                contentDescription = sectorProfile.displayName,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .padding(4.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (showBackButton) sectionTitle else companyName,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "BTP Manager",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
+                    text = if (showBackButton) "$companyName • ${sectorProfile.shortBadge}" else "VELTRON • ${sectorProfile.shortBadge}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.72f),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-                Surface(
-                    color = sectorProfile.secondaryColor.copy(alpha = 0.25f),
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(0.75.dp, AmberBright.copy(alpha = 0.55f))
-                ) {
-                    Text(
-                        text = sectorProfile.shortBadge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AmberBright,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-            Surface(
-                color = Color.White.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenCompanySwitcher)
-                    .testTag("topbar_company_switcher_pill")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "$companyName • $sectionTitle",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = AmberBright,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = AmberBright.copy(alpha = 0.85f),
+                    modifier = Modifier.size(14.dp)
+                )
             }
         }
     }
@@ -540,13 +499,13 @@ private fun TopBarBadgeIconButton(
         IconButton(
             onClick = onClick,
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .testTag(tag)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = Color.White,
+                tint = Color.White.copy(alpha = 0.92f),
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -554,17 +513,16 @@ private fun TopBarBadgeIconButton(
             Surface(
                 color = badgeColor,
                 shape = CircleShape,
-                border = BorderStroke(1.dp, NavyPrimary),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 3.dp, end = 3.dp)
-                    .size(18.dp)
+                    .padding(top = 6.dp, end = 6.dp)
+                    .size(16.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (badgeCount > 99) "99+" else "$badgeCount",
+                        text = if (badgeCount > 9) "9+" else "$badgeCount",
                         fontSize = 9.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                 }
@@ -693,7 +651,7 @@ private fun UserProfileChip(
         ?.filter { it.isNotBlank() }
         ?.take(2)
         ?.joinToString("") { it.first().uppercase() }
-        ?.ifBlank { "BT" } ?: "BT"
+        ?.ifBlank { "VM" } ?: "VM"
 
     Surface(
         color = Color.White.copy(alpha = 0.14f),

@@ -76,6 +76,23 @@ import com.example.ui.theme.StatusInfo
 import com.example.ui.theme.StatusSuccess
 import kotlinx.coroutines.launch
 
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
+import com.example.data.local.entity.ProfessionalDocumentRequestEntity
+import com.example.ui.theme.StatusDangerBg
+import com.example.ui.theme.StatusSuccessBg
+
+private val WORKER_DOCUMENT_TYPES = listOf(
+    "شهادة العمل",
+    "شهادة الأجر",
+    "كشف الراتب",
+    "شهادة الخبرة",
+    "شهادة العمل في مشروع",
+    "شهادة العمل عند انتهاء العلاقة المهنية"
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkerProfileDetailSection(
@@ -86,11 +103,15 @@ fun WorkerProfileDetailSection(
     attendanceLogs: List<WorkerAttendanceLogEntity>,
     transactions: List<WorkerTransactionEntity>,
     payrollHistory: List<PayrollWorkerItemEntity>,
+    documentRequests: List<ProfessionalDocumentRequestEntity> = emptyList(),
     permissions: RolePermissions,
     currentUserFullName: String,
     onUpdateEmployee: (EmployeeEntity) -> Unit,
     onRecordAttendance: (status: String, hours: Double, overtime: Double, notes: String) -> Unit,
     onRecordTransaction: (type: String, amount: Double, desc: String, newProj: String, newSite: String, rewardDelta: Int, rating: Double) -> Unit,
+    onSubmitDocumentRequest: (documentType: String, projectName: String, notes: String, autoApprove: Boolean) -> Unit = { _, _, _, _ -> },
+    onApproveDocumentRequest: (request: ProfessionalDocumentRequestEntity, pdfPath: String) -> Unit = { _, _ -> },
+    onRejectDocumentRequest: (request: ProfessionalDocumentRequestEntity, reason: String) -> Unit = { _, _ -> },
     onFeedback: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -99,6 +120,7 @@ fun WorkerProfileDetailSection(
     var showAttendanceDialog by remember { mutableStateOf(false) }
     var showTxDialogType by remember { mutableStateOf<String?>(null) }
     var showWageConfigDialog by remember { mutableStateOf(false) }
+    var showDocRequestDialog by remember { mutableStateOf(false) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -108,6 +130,24 @@ fun WorkerProfileDetailSection(
                 EquipmentPhotoHelper.savePhotoFromUri(context, uri, dirName = "workers")?.let { saved ->
                     onUpdateEmployee(employee.copy(photoUri = saved))
                     onFeedback("تم تحديث صورة العامل")
+                }
+            }
+        }
+    }
+
+    val diplomaPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                EquipmentPhotoHelper.savePhotoFromUri(context, uri, dirName = "diplomas")?.let { saved ->
+                    val existing = employee.diplomaPhotoUrisCsv
+                        .split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                    val updatedCsv = (existing + saved).distinct().joinToString(",")
+                    onUpdateEmployee(employee.copy(diplomaPhotoUrisCsv = updatedCsv))
+                    onFeedback("تم إرفاق صورة الشهادة/الدبلوم")
                 }
             }
         }
@@ -211,11 +251,16 @@ fun WorkerProfileDetailSection(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val displayCode = employee.professionalCode.ifBlank { "EMP-${1000 + employee.id}" }
             Text("البيانات المهنية والأجور والمستحقات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            ProfileRow("الرقم المهني", displayCode, highlight = true)
             ProfileRow("التخصص والخبرة", "${employee.specialty.ifBlank { employee.role }} (${employee.experienceYears} سنوات)")
             ProfileRow("المؤهلات", employee.qualifications.ifBlank { "شهادة تأهيل مهني" })
             ProfileRow("المشروع / الورشة", "${employee.assignedProjectName.ifBlank { "-" }} • ${employee.assignedSiteName}")
             ProfileRow("تاريخ بداية العمل", employee.hireDate)
+            if (employee.endDate.isNotBlank()) {
+                ProfileRow("تاريخ نهاية العلاقة المهنية", employee.endDate)
+            }
             ProfileRow("نظام الأجر", "${employee.wageType} (${Formatters.formatMoney(employee.dailyWage, currency)}/يوم)")
             ProfileRow("الأيام والساعات", "${employee.workedDays} يوم • ${employee.workedHours.toInt()} ساعة | تأخر: ${employee.lateDays} | غياب: ${employee.absentDays}")
             ProfileRow("الراتب التقديري الإجمالي", CurrencyAndWordsHelper.formatMoneyExplicit(employee.estimatedMonthlyGross, currency))
@@ -229,6 +274,23 @@ fun WorkerProfileDetailSection(
                 color = MaterialTheme.colorScheme.primary
             )
             ProfileRow("نسبة الانضباط", "${employee.disciplineScore}%")
+            val diplomaCount = employee.diplomaPhotoUrisCsv.split(",").count { it.isNotBlank() }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("الشهادات والدبلومات المرفقة ($diplomaCount)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (permissions.canManageHR || permissions.canAddEmployee) {
+                    TextButton(onClick = {
+                        diplomaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }) {
+                        Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("إرفاق دبلوم")
+                    }
+                }
+            }
         }
     }
 
@@ -259,37 +321,110 @@ fun WorkerProfileDetailSection(
         }
     }
 
-    // PDF Payslip Export & Print
-    if (permissions.canExportDocuments || permissions.canPrintDocuments) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    val doc = buildWorkerPayslipDoc(employee, companyName, currency)
-                    BtpDocumentExporter.generatePdf(context, doc).onSuccess { file ->
-                        BtpDocumentExporter.openOrShareFile(context, file, "application/pdf", "مشاركة كشف راتب ${employee.fullName}")
-                        onFeedback("تم إنشاء كشف الراتب PDF بنجاح")
-                    }.onFailure {
-                        onFeedback("تعذر إنشاء PDF: ${it.message}")
-                    }
-                },
-                modifier = Modifier.weight(1f).testTag("worker_export_pdf_btn")
+    // PDF Payslip & Official Professional Certificates (6 Types + Approval Workflow)
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = StatusDanger, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("كشف راتب PDF")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Description, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(18.dp))
+                    Text("الوثائق والشهادات المهنية (PDF)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = { showDocRequestDialog = true },
+                    modifier = Modifier.testTag("worker_request_document_btn")
+                ) {
+                    Text(if (permissions.canManageHR || permissions.canManageUsers) "إصدار وثيقة" else "طلب وثيقة")
+                }
             }
-            OutlinedButton(
-                onClick = {
-                    val doc = buildWorkerPayslipDoc(employee, companyName, currency)
-                    BtpDocumentExporter.generatePdf(context, doc).onSuccess { file ->
-                        BtpDocumentExporter.printPdfFile(context, file, "Payslip-${employee.fullName}")
+
+            if (permissions.canExportDocuments || permissions.canPrintDocuments) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val doc = buildWorkerDocumentPdf(employee, companyName, currency, "كشف الراتب", employee.assignedProjectName)
+                            BtpDocumentExporter.generatePdf(context, doc).onSuccess { file ->
+                                BtpDocumentExporter.openOrShareFile(context, file, "application/pdf", "مشاركة كشف راتب ${employee.fullName}")
+                                onFeedback("تم إنشاء كشف الراتب PDF بنجاح")
+                            }.onFailure {
+                                onFeedback("تعذر إنشاء PDF: ${it.message}")
+                            }
+                        },
+                        modifier = Modifier.weight(1f).testTag("worker_export_pdf_btn")
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = StatusDanger, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("كشف راتب PDF", maxLines = 1)
                     }
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("طباعة الكشف")
+                    OutlinedButton(
+                        onClick = {
+                            val doc = buildWorkerDocumentPdf(employee, companyName, currency, "كشف الراتب", employee.assignedProjectName)
+                            BtpDocumentExporter.generatePdf(context, doc).onSuccess { file ->
+                                BtpDocumentExporter.printPdfFile(context, file, "Payslip-${employee.fullName}")
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("طباعة الكشف", maxLines = 1)
+                    }
+                }
+            }
+
+            if (documentRequests.isNotEmpty()) {
+                HorizontalDivider()
+                documentRequests.take(8).forEach { req ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${req.documentType} (${req.requestNumber})", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "الحالة: ${req.status}${if (req.approvedBy.isNotBlank()) " • ${req.approvedBy}" else ""}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when (req.status) {
+                                    "مصادق عليه" -> StatusSuccess
+                                    "مرفوض" -> StatusDanger
+                                    else -> AmberSecondary
+                                }
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (req.status == "قيد المراجعة" && (permissions.canManageHR || permissions.canManageUsers)) {
+                                OutlinedButton(onClick = {
+                                    val doc = buildWorkerDocumentPdf(employee, companyName, currency, req.documentType, req.projectName)
+                                    val path = BtpDocumentExporter.generatePdf(context, doc).getOrNull()?.absolutePath.orEmpty()
+                                    onApproveDocumentRequest(req, path)
+                                }) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = "مصادقة", tint = StatusSuccess, modifier = Modifier.size(16.dp))
+                                }
+                                OutlinedButton(onClick = { onRejectDocumentRequest(req, "غير مستوفي الشروط") }) {
+                                    Icon(Icons.Default.Close, contentDescription = "رفض", tint = StatusDanger, modifier = Modifier.size(16.dp))
+                                }
+                            } else if (req.status == "مصادق عليه") {
+                                OutlinedButton(onClick = {
+                                    val doc = buildWorkerDocumentPdf(employee, companyName, currency, req.documentType, req.projectName)
+                                    BtpDocumentExporter.generatePdf(context, doc).onSuccess { file ->
+                                        BtpDocumentExporter.openOrShareFile(context, file, "application/pdf", req.documentType)
+                                    }
+                                }) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = "PDF", tint = StatusDanger, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -476,6 +611,44 @@ fun WorkerProfileDetailSection(
             dismissButton = { OutlinedButton(onClick = { showWageConfigDialog = false }) { Text("إلغاء") } }
         )
     }
+
+    if (showDocRequestDialog) {
+        var docType by remember { mutableStateOf(WORKER_DOCUMENT_TYPES.first()) }
+        var docProject by remember { mutableStateOf(employee.assignedProjectName.ifBlank { projectNames.firstOrNull().orEmpty() }) }
+        var docNotes by remember { mutableStateOf("") }
+        val isHrOrAdmin = permissions.canManageHR || permissions.canManageUsers
+
+        AlertDialog(
+            onDismissRequest = { showDocRequestDialog = false },
+            title = { Text(if (isHrOrAdmin) "إصدار شهادة / وثيقة مهنية" else "طلب وثيقة من الإدارة") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BtpDropdownField("نوع الوثيقة", docType, WORKER_DOCUMENT_TYPES, onOptionSelected = { docType = it })
+                    if (projectNames.isNotEmpty()) {
+                        BtpDropdownField("المشروع المعني", docProject, projectNames, onOptionSelected = { docProject = it })
+                    } else {
+                        BtpInputField(docProject, { docProject = it }, "المشروع المعني")
+                    }
+                    BtpInputField(docNotes, { docNotes = it }, "ملاحظات", singleLine = false)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onSubmitDocumentRequest(docType, docProject, docNotes, isHrOrAdmin)
+                    if (isHrOrAdmin) {
+                        val doc = buildWorkerDocumentPdf(employee, companyName, currency, docType, docProject)
+                        BtpDocumentExporter.generatePdf(context, doc).onSuccess { file ->
+                            BtpDocumentExporter.openOrShareFile(context, file, "application/pdf", "$docType - ${employee.fullName}")
+                        }
+                    }
+                    showDocRequestDialog = false
+                }) {
+                    Text(if (isHrOrAdmin) "إصدار ومشاركة PDF" else "إرسال الطلب")
+                }
+            },
+            dismissButton = { OutlinedButton(onClick = { showDocRequestDialog = false }) { Text("إلغاء") } }
+        )
+    }
 }
 
 @Composable
@@ -501,33 +674,68 @@ private fun txLabel(type: String): String = when (type) {
     else -> "عملية"
 }
 
-private fun buildWorkerPayslipDoc(
+private fun buildWorkerDocumentPdf(
     employee: EmployeeEntity,
     companyName: String,
-    currency: String
-): BtpPrintableDocument = BtpPrintableDocument(
-    fileNamePrefix = "Payslip_${employee.id}",
-    companyName = companyName,
-    documentTitle = "كشف راتب ومستحقات عامل",
-    documentNumber = "EMP-${employee.id}-${Formatters.todayDate().replace("-", "")}",
-    issueDate = Formatters.todayDate(),
-    currency = currency,
-    metadataPairs = listOf(
-        "الاسم الكامل" to employee.fullName,
-        "المنصب والتخصص" to "${employee.role} ${employee.specialty}".trim(),
-        "المشروع / الورشة" to "${employee.assignedProjectName.ifBlank { "-" }} / ${employee.assignedSiteName}",
-        "نظام الأجر" to employee.wageType,
-        "أيام / ساعات العمل" to "${employee.workedDays} يوم / ${employee.workedHours.toInt()} سا",
-        "تاريخ البداية" to employee.hireDate
-    ),
-    tableHeaders = listOf("البيان", "النوع", "المبلغ"),
-    tableRows = listOf(
-        listOf("الأجر الإجمالي المحتسب", "استحقاق", Formatters.formatMoney(employee.estimatedMonthlyGross, currency)),
-        listOf("المكافآت والتحفيز", "إضافة", Formatters.formatMoney(employee.bonusesTotal, currency)),
-        listOf("التسبيقات والسلف", "اقتطاع", "-${Formatters.formatMoney(employee.advancesTotal, currency)}"),
-        listOf("الخصومات والغياب", "اقتطاع", "-${Formatters.formatMoney(employee.deductionsTotal, currency)}"),
-        listOf("الديون المتبقية", "اقتطاع", "-${Formatters.formatMoney(employee.debtsBalance, currency)}")
-    ),
-    totalAmount = employee.estimatedNetPayable,
-    footerNotes = "تقييم الأداء: ${employee.performanceRating}/5 | نقاط التحفيز: ${employee.rewardPoints}"
-)
+    currency: String,
+    documentType: String,
+    projectName: String
+): BtpPrintableDocument {
+    val empCode = employee.professionalCode.ifBlank { "EMP-${1000 + employee.id}" }
+    val resolvedProject = projectName.ifBlank { employee.assignedProjectName.ifBlank { "-" } }
+    val rows = when (documentType) {
+        "شهادة العمل" -> listOf(
+            listOf("تأكيد العمل", "ساري المفعول", "منذ ${employee.hireDate}"),
+            listOf("المنصب / الوظيفة", employee.role, employee.specialty.ifBlank { "-" }),
+            listOf("موقع العمل", resolvedProject, employee.assignedSiteName)
+        )
+        "شهادة الأجر" -> listOf(
+            listOf("نظام الأجر", employee.wageType, Formatters.formatMoney(employee.dailyWage, currency)),
+            listOf("الأجر الشهري الإجمالي", "تقديري", Formatters.formatMoney(employee.estimatedMonthlyGross, currency)),
+            listOf("صافي المستحق", "شهري", Formatters.formatMoney(employee.estimatedNetPayable, currency))
+        )
+        "شهادة الخبرة" -> listOf(
+            listOf("سنوات الخبرة", "${employee.experienceYears} سنوات", employee.specialty.ifBlank { employee.role }),
+            listOf("المؤهلات", employee.qualifications.ifBlank { "تأهيل مهني" }, "انضباط ${employee.disciplineScore}%"),
+            listOf("تقييم الأداء", "${employee.performanceRating} / 5", "${employee.rewardPoints} نقطة تحفيز")
+        )
+        "شهادة العمل في مشروع" -> listOf(
+            listOf("المشروع المعني", resolvedProject, employee.assignedSiteName),
+            listOf("الدور في المشروع", employee.role, employee.specialty.ifBlank { "-" }),
+            listOf("تاريخ الالتحاق", employee.hireDate, employee.attendanceStatus)
+        )
+        "شهادة العمل عند انتهاء العلاقة المهنية" -> listOf(
+            listOf("تاريخ البداية", employee.hireDate, "مرخص"),
+            listOf("تاريخ نهاية العلاقة", employee.endDate.ifBlank { Formatters.todayDate() }, "تسوية كاملة"),
+            listOf("آخر منصب / مشروع", employee.role, resolvedProject)
+        )
+        else -> listOf(
+            listOf("الأجر الإجمالي المحتسب", "استحقاق", Formatters.formatMoney(employee.estimatedMonthlyGross, currency)),
+            listOf("المكافآت والتحفيز", "إضافة", Formatters.formatMoney(employee.bonusesTotal, currency)),
+            listOf("التسبيقات والسلف", "اقتطاع", "-${Formatters.formatMoney(employee.advancesTotal, currency)}"),
+            listOf("الخصومات والغياب", "اقتطاع", "-${Formatters.formatMoney(employee.deductionsTotal, currency)}"),
+            listOf("الديون المتبقية", "اقتطاع", "-${Formatters.formatMoney(employee.debtsBalance, currency)}")
+        )
+    }
+
+    return BtpPrintableDocument(
+        fileNamePrefix = "Doc_${empCode}_${documentType.hashCode()}",
+        companyName = companyName,
+        documentTitle = documentType,
+        documentNumber = "$empCode-${Formatters.todayDate().replace("-", "")}",
+        issueDate = Formatters.todayDate(),
+        currency = currency,
+        metadataPairs = listOf(
+            "الرقم المهني" to empCode,
+            "الاسم الكامل" to employee.fullName,
+            "المنصب والتخصص" to "${employee.role} ${employee.specialty}".trim(),
+            "المشروع / الورشة" to "$resolvedProject / ${employee.assignedSiteName}",
+            "رقم التعريف الوطني" to employee.nationalId,
+            "تاريخ بداية العمل" to employee.hireDate
+        ),
+        tableHeaders = listOf("البيان", "التصنيف / القيمة", "التفاصيل"),
+        tableRows = rows,
+        totalAmount = if (documentType == "كشف الراتب" || documentType == "شهادة الأجر") employee.estimatedNetPayable else null,
+        footerNotes = "وثيقة صادرة عن نظام VELTRON MANAGER • تقييم: ${employee.performanceRating}/5"
+    )
+}

@@ -40,16 +40,20 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Domain
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PrecisionManufacturing
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.Assessment
@@ -57,9 +61,12 @@ import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -69,7 +76,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -110,6 +119,8 @@ import com.example.core.navigation.routeShortLabel
 import com.example.core.sector.CustomSectorSpec
 import com.example.core.sector.SectorCatalog
 import com.example.core.sector.SectorProfile
+import com.example.core.sector.VeltronModuleKey
+import com.example.core.sector.VeltronModuleRegistry
 import com.example.core.security.RolePermissions
 import com.example.BuildConfig
 import com.example.core.sync.SyncState
@@ -117,6 +128,8 @@ import com.example.core.update.AppUpdateCheckState
 import com.example.core.update.AppUpdateHelper
 import com.example.core.update.RemoteReleaseInfo
 import com.example.core.update.UpdateSource
+import com.example.data.local.entity.CompanyWorkspaceEntity
+import com.example.data.local.entity.UserAccountEntity
 import com.example.ui.components.AppUpdateAvailableDialog
 import com.example.ui.components.BtpBrandEmblem
 import com.example.ui.components.BtpExitConfirmationDialog
@@ -125,8 +138,10 @@ import com.example.ui.components.BtpRestrictedAccessScreen
 import com.example.ui.components.BtpTopNavigationBar
 import com.example.ui.components.LanguagePickerDialog
 import com.example.ui.screens.auth.CloudWorkspaceDialog
+import com.example.ui.screens.auth.CompanyRegistrationDialog
 import com.example.ui.screens.auth.CompanySwitcherDialog
 import com.example.ui.screens.auth.LoginScreen
+import com.example.ui.screens.auth.WelcomeScreen
 import com.example.ui.screens.dashboard.BtpDestinationTab
 import com.example.ui.screens.dashboard.DashboardScreen
 import com.example.ui.screens.details.BtpEntityDetailScreen
@@ -224,6 +239,19 @@ fun BtpAppRoot(application: BtpApplication) {
         SectorCatalog.resolve(preferences.activeSectorCode, currentLanguage, activeCustomSpec)
     }
 
+    val activeWorkspace = remember(companyWorkspaces, preferences.activeCompanyId) {
+        companyWorkspaces.firstOrNull { it.id == preferences.activeCompanyId }
+    }
+    var showLoginForm by rememberSaveable { mutableStateOf(false) }
+    var showPreLoginCompanyDialog by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(authState.currentUser?.id) {
+        if (authState.currentUser != null) {
+            showLoginForm = false
+            showPreLoginCompanyDialog = false
+        }
+    }
+
     BtpManagerTheme(darkTheme = isDark, language = currentLanguage) {
         val strings = LocalAppStrings.current
         val cs = remember(currentLanguage) { cloudStringsFor(currentLanguage) }
@@ -253,17 +281,72 @@ fun BtpAppRoot(application: BtpApplication) {
                 }
             }
             authState.currentUser == null -> {
-                LoginScreen(
-                    uiState = authState,
-                    companyName = preferences.companyName,
-                    currentLanguage = currentLanguage,
-                    onSelectLanguage = authViewModel::setLanguage,
-                    onLogin = authViewModel::login,
-                    onLoginDemo = authViewModel::loginDemo,
-                    onGoogleSignIn = authViewModel::signInWithGoogle,
-                    onAttemptAutoSignIn = authViewModel::attemptAutoSignIn,
-                    onClearError = authViewModel::clearMessages
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (!showLoginForm) {
+                        WelcomeScreen(
+                            currentLanguage = currentLanguage,
+                            onSelectLanguage = authViewModel::setLanguage,
+                            onOpenLogin = {
+                                authViewModel.clearMessages()
+                                showLoginForm = true
+                            },
+                            onOpenCompanyRegistration = {
+                                authViewModel.clearMessages()
+                                showPreLoginCompanyDialog = true
+                            }
+                        )
+                    } else {
+                        BackHandler(enabled = true) {
+                            if (showPreLoginCompanyDialog) {
+                                showPreLoginCompanyDialog = false
+                            } else {
+                                showLoginForm = false
+                            }
+                        }
+                        LoginScreen(
+                            uiState = authState,
+                            companyName = preferences.companyName,
+                            currentLanguage = currentLanguage,
+                            onSelectLanguage = authViewModel::setLanguage,
+                            onLogin = authViewModel::login,
+                            onLoginDemo = authViewModel::loginDemo,
+                            onGoogleSignIn = authViewModel::signInWithGoogle,
+                            onAttemptAutoSignIn = authViewModel::attemptAutoSignIn,
+                            onClearError = authViewModel::clearMessages,
+                            onRegister = authViewModel::registerAccount,
+                            onBackToWelcome = { showLoginForm = false },
+                            onOpenCompanyRegistration = {
+                                authViewModel.clearMessages()
+                                showPreLoginCompanyDialog = true
+                            },
+                            onRecoverPassword = authViewModel::recoverPassword
+                        )
+                    }
+
+                    if (showPreLoginCompanyDialog) {
+                        CompanyRegistrationDialog(
+                            uiState = authState,
+                            customSectors = customSectors,
+                            currentLanguage = currentLanguage,
+                            onRegisterCompanyWithAdmin = { cName, sectorCode, curr, adminName, adminPhone, adminPass, hint, customTitle, customTagline ->
+                                authViewModel.registerCompanyWithAdmin(
+                                    companyName = cName,
+                                    sectorCode = sectorCode,
+                                    currencySymbol = curr,
+                                    adminFullName = adminName,
+                                    adminPhone = adminPhone,
+                                    adminPassword = adminPass,
+                                    recoveryHint = hint,
+                                    customSectorTitle = customTitle,
+                                    customSectorTagline = customTagline,
+                                    rememberMe = true
+                                )
+                            },
+                            onClearError = authViewModel::clearMessages,
+                            onDismiss = { showPreLoginCompanyDialog = false }
+                        )
+                    }
+                }
             }
             else -> {
                 val dashboardViewModel: DashboardViewModel = viewModel(factory = factory)
@@ -296,6 +379,9 @@ fun BtpAppRoot(application: BtpApplication) {
                 val financialLedger by enterpriseViewModel.financialLedger.collectAsStateWithLifecycle()
                 val financialAuditLogs by enterpriseViewModel.financialAuditLogs.collectAsStateWithLifecycle()
                 val currencyRates by enterpriseViewModel.currencyRates.collectAsStateWithLifecycle()
+                val stockMovements by enterpriseViewModel.stockMovements.collectAsStateWithLifecycle()
+                val purchaseOrders by enterpriseViewModel.purchaseOrders.collectAsStateWithLifecycle()
+                val documentRequests by enterpriseViewModel.documentRequests.collectAsStateWithLifecycle()
                 val enterpriseFeedback by enterpriseViewModel.feedbackMessage.collectAsStateWithLifecycle()
 
                 // Top Bar reactive states
@@ -536,8 +622,16 @@ fun BtpAppRoot(application: BtpApplication) {
                     }
                 }
 
+                val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+                val visibleModules = remember(activeWorkspace, permissions) {
+                    VeltronModuleRegistry.visibleModulesFor(activeWorkspace, permissions)
+                }
+
                 val handleBackNavigation: () -> Unit = {
                     when {
+                        drawerState.isOpen -> {
+                            coroutineScope.launch { drawerState.close() }
+                        }
                         showQuickWorkerDialog -> showQuickWorkerDialog = false
                         showQuickProjectDialog -> showQuickProjectDialog = false
                         showQuickExpenseDialog -> showQuickExpenseDialog = false
@@ -569,121 +663,212 @@ fun BtpAppRoot(application: BtpApplication) {
                     mainNavItems.filter { permissions.canViewFinance || it.tab != BtpDestinationTab.FINANCE }
                 }
 
+                val navigateByModuleKey: (VeltronModuleKey) -> Unit = { key ->
+                    when (key) {
+                        VeltronModuleKey.HOME -> navigateTo(BtpDestinationTab.DASHBOARD, 0)
+                        VeltronModuleKey.PROJECTS -> navigateTo(BtpDestinationTab.PROJECTS, 0)
+                        VeltronModuleKey.HR -> navigateTo(BtpDestinationTab.RESOURCES, 3)
+                        VeltronModuleKey.WORKERS -> navigateTo(BtpDestinationTab.RESOURCES, 0)
+                        VeltronModuleKey.FINANCE -> navigateTo(BtpDestinationTab.FINANCE, 0)
+                        VeltronModuleKey.ACCOUNTING -> navigateTo(BtpDestinationTab.FINANCE, 3)
+                        VeltronModuleKey.STOCK -> navigateTo(BtpDestinationTab.RESOURCES, 2)
+                        VeltronModuleKey.EQUIPMENT -> navigateTo(BtpDestinationTab.RESOURCES, 1)
+                        VeltronModuleKey.TRANSPORT -> navigateTo(BtpDestinationTab.RESOURCES, 5)
+                        VeltronModuleKey.MAINTENANCE -> navigateTo(BtpDestinationTab.RESOURCES, 4)
+                        VeltronModuleKey.PURCHASES -> navigateTo(BtpDestinationTab.RESOURCES, 2)
+                        VeltronModuleKey.SUPPLIERS -> navigateToRoute(
+                            NavRoute(tab = BtpDestinationTab.FINANCE, subTab = 2, partnerTypeTab = 1)
+                        )
+                        VeltronModuleKey.CLIENTS -> navigateToRoute(
+                            NavRoute(tab = BtpDestinationTab.FINANCE, subTab = 2, partnerTypeTab = 0)
+                        )
+                        VeltronModuleKey.INVOICES -> navigateTo(BtpDestinationTab.FINANCE, 1)
+                        VeltronModuleKey.REPORTS -> navigateTo(BtpDestinationTab.REPORTS, 0)
+                        VeltronModuleKey.MESSAGES -> activeSheet = ActiveTopBarSheet.CHAT
+                    }
+                }
+
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val useExecutiveWideLayout = maxWidth >= 700.dp
 
-                    Scaffold(
-                        contentWindowInsets = WindowInsets.navigationBars,
-                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                        topBar = {
-                            BtpTopNavigationBar(
+                    ModalNavigationDrawer(
+                        drawerState = drawerState,
+                        gesturesEnabled = !useExecutiveWideLayout,
+                        drawerContent = {
+                            VeltronNavigationDrawerSheet(
                                 currentUser = authState.currentUser,
                                 companyName = preferences.companyName,
-                                sectionTitle = sectionTitle,
-                                currentLanguage = currentLanguage,
-                                unreadChatCount = unreadChatCount,
-                                unreadNotificationsCount = unreadNotificationsCount,
-                                pendingTasksCount = pendingTasksCount,
-                                syncSnapshot = syncSnapshot,
                                 sectorProfile = sectorProfile,
-                                showBackButton = !currentRoute.isRootHome,
-                                onBackClick = handleBackNavigation,
-                                onOpenCompanySwitcher = { showCompanySwitcherDialog = true },
-                                onOpenSettings = { navigateTo(BtpDestinationTab.REPORTS, 1) },
-                                onOpenChat = { activeSheet = ActiveTopBarSheet.CHAT },
-                                onOpenNotifications = { activeSheet = ActiveTopBarSheet.NOTIFICATIONS },
-                                onOpenProfile = { activeSheet = ActiveTopBarSheet.PROFILE },
-                                onOpenGlobalSearch = { activeSheet = ActiveTopBarSheet.SEARCH },
-                                onOpenQuickActions = { activeSheet = ActiveTopBarSheet.QUICK_ACTIONS },
-                                onOpenTasksCenter = { activeSheet = ActiveTopBarSheet.TASKS },
-                                onOpenSyncStatus = { activeSheet = ActiveTopBarSheet.SYNC },
-                                onOpenLanguagePicker = { activeSheet = ActiveTopBarSheet.LANGUAGE },
-                                onLogout = authViewModel::logout
+                                currentLanguage = currentLanguage,
+                                isDark = isDark,
+                                pendingTasksCount = pendingTasksCount,
+                                syncState = syncSnapshot.syncState,
+                                visibleModules = visibleModules,
+                                onSelectModule = { key ->
+                                    coroutineScope.launch { drawerState.close() }
+                                    navigateByModuleKey(key)
+                                },
+                                onOpenProfile = {
+                                    coroutineScope.launch { drawerState.close() }
+                                    activeSheet = ActiveTopBarSheet.PROFILE
+                                },
+                                onOpenQuickActions = {
+                                    coroutineScope.launch { drawerState.close() }
+                                    activeSheet = ActiveTopBarSheet.QUICK_ACTIONS
+                                },
+                                onOpenTasksCenter = {
+                                    coroutineScope.launch { drawerState.close() }
+                                    activeSheet = ActiveTopBarSheet.TASKS
+                                },
+                                onOpenSyncStatus = {
+                                    coroutineScope.launch { drawerState.close() }
+                                    activeSheet = ActiveTopBarSheet.SYNC
+                                },
+                                onOpenLanguagePicker = {
+                                    coroutineScope.launch { drawerState.close() }
+                                    activeSheet = ActiveTopBarSheet.LANGUAGE
+                                },
+                                onToggleDarkTheme = { enabled ->
+                                    authViewModel.setDarkThemeMode(enabled)
+                                },
+                                onOpenCompanySwitcher = {
+                                    coroutineScope.launch { drawerState.close() }
+                                    showCompanySwitcherDialog = true
+                                },
+                                onOpenSettings = {
+                                    coroutineScope.launch { drawerState.close() }
+                                    navigateTo(BtpDestinationTab.REPORTS, 1)
+                                },
+                                onLogout = {
+                                    coroutineScope.launch { drawerState.close() }
+                                    authViewModel.logout()
+                                }
                             )
-                        },
-                        bottomBar = {
-                            if (useExecutiveWideLayout) {
-                                ExecutiveBottomShortcutStrip(
+                        }
+                    ) {
+                        Scaffold(
+                            contentWindowInsets = WindowInsets.navigationBars,
+                            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                            topBar = {
+                                BtpTopNavigationBar(
+                                    currentUser = authState.currentUser,
+                                    companyName = preferences.companyName,
+                                    sectionTitle = sectionTitle,
+                                    currentLanguage = currentLanguage,
+                                    unreadChatCount = unreadChatCount,
+                                    unreadNotificationsCount = unreadNotificationsCount,
+                                    pendingTasksCount = pendingTasksCount,
+                                    syncSnapshot = syncSnapshot,
                                     sectorProfile = sectorProfile,
-                                    activeCompanyBadge = "${sectorProfile.shortBadge} (${cs.activeCompanyTag})",
-                                    projectsLabel = strings.navProjects,
-                                    reportsLabel = strings.navReports,
-                                    sitesLabel = strings.modSites,
-                                    scheduleLabel = strings.modSchedule,
-                                    notificationsLabel = strings.topBar.notificationsTitle,
-                                    helpLabel = cs.settingsNavLabel,
-                                    unreadNotifications = unreadNotificationsCount,
-                                    isOnline = syncSnapshot.syncState == SyncState.ONLINE || workspaceState.isCloudLinked,
-                                    connectedLabel = if (workspaceState.isCloudLinked) cs.cloudConnectedBadge else cs.localOnlyBadge,
-                                    versionLabel = cs.versionLabel,
-                                    onSectorClick = { showCompanySwitcherDialog = true },
-                                    onProjectsClick = { navigateTo(BtpDestinationTab.PROJECTS, 0) },
-                                    onReportsClick = { navigateTo(BtpDestinationTab.REPORTS, 0) },
-                                    onSitesClick = { navigateTo(BtpDestinationTab.PROJECTS, 1) },
-                                    onScheduleClick = { navigateTo(BtpDestinationTab.PROJECTS, 2) },
-                                    onNotificationsClick = { activeSheet = ActiveTopBarSheet.NOTIFICATIONS },
-                                    onHelpClick = { activeSheet = ActiveTopBarSheet.PROFILE }
+                                    showBackButton = !currentRoute.isRootHome,
+                                    showDrawerButton = !useExecutiveWideLayout,
+                                    onBackClick = handleBackNavigation,
+                                    onOpenDrawer = {
+                                        coroutineScope.launch { drawerState.open() }
+                                    },
+                                    onOpenCompanySwitcher = { showCompanySwitcherDialog = true },
+                                    onOpenSettings = { navigateTo(BtpDestinationTab.REPORTS, 1) },
+                                    onOpenChat = { activeSheet = ActiveTopBarSheet.CHAT },
+                                    onOpenNotifications = { activeSheet = ActiveTopBarSheet.NOTIFICATIONS },
+                                    onOpenProfile = { activeSheet = ActiveTopBarSheet.PROFILE },
+                                    onOpenGlobalSearch = { activeSheet = ActiveTopBarSheet.SEARCH },
+                                    onOpenQuickActions = { activeSheet = ActiveTopBarSheet.QUICK_ACTIONS },
+                                    onOpenTasksCenter = { activeSheet = ActiveTopBarSheet.TASKS },
+                                    onOpenSyncStatus = { activeSheet = ActiveTopBarSheet.SYNC },
+                                    onOpenLanguagePicker = { activeSheet = ActiveTopBarSheet.LANGUAGE },
+                                    onLogout = authViewModel::logout
                                 )
-                            } else {
-                                NavigationBar(
-                                    containerColor = NavyPrimaryDark,
-                                    tonalElevation = 0.dp
-                                ) {
-                                    visibleBottomNavItems.forEach { item ->
-                                        val selected = currentTab == item.tab
-                                        NavigationBarItem(
-                                            selected = selected,
-                                            onClick = { navigateTo(item.tab, 0) },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                    contentDescription = item.label
-                                                )
-                                            },
-                                            label = {
-                                                Text(
-                                                    text = item.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = AmberSecondary,
-                                                selectedTextColor = AmberSecondary,
-                                                indicatorColor = Color.White.copy(alpha = 0.12f),
-                                                unselectedIconColor = Color.White.copy(alpha = 0.78f),
-                                                unselectedTextColor = Color.White.copy(alpha = 0.78f)
-                                            ),
-                                            modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
+                            },
+                            bottomBar = {
+                                if (useExecutiveWideLayout) {
+                                    ExecutiveBottomShortcutStrip(
+                                        sectorProfile = sectorProfile,
+                                        activeCompanyBadge = "${sectorProfile.shortBadge} (${cs.activeCompanyTag})",
+                                        projectsLabel = strings.navProjects,
+                                        reportsLabel = strings.navReports,
+                                        sitesLabel = strings.modSites,
+                                        scheduleLabel = strings.modSchedule,
+                                        notificationsLabel = strings.topBar.notificationsTitle,
+                                        helpLabel = cs.settingsNavLabel,
+                                        unreadNotifications = unreadNotificationsCount,
+                                        isOnline = syncSnapshot.syncState == SyncState.ONLINE || workspaceState.isCloudLinked,
+                                        connectedLabel = if (workspaceState.isCloudLinked) cs.cloudConnectedBadge else cs.localOnlyBadge,
+                                        versionLabel = cs.versionLabel,
+                                        onSectorClick = { showCompanySwitcherDialog = true },
+                                        onProjectsClick = { navigateTo(BtpDestinationTab.PROJECTS, 0) },
+                                        onReportsClick = { navigateTo(BtpDestinationTab.REPORTS, 0) },
+                                        onSitesClick = { navigateTo(BtpDestinationTab.PROJECTS, 1) },
+                                        onScheduleClick = { navigateTo(BtpDestinationTab.PROJECTS, 2) },
+                                        onNotificationsClick = { activeSheet = ActiveTopBarSheet.NOTIFICATIONS },
+                                        onHelpClick = { activeSheet = ActiveTopBarSheet.PROFILE }
+                                    )
+                                } else {
+                                    Column {
+                                        HorizontalDivider(
+                                            thickness = 0.75.dp,
+                                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
                                         )
+                                        NavigationBar(
+                                            containerColor = MaterialTheme.colorScheme.surface,
+                                            tonalElevation = 0.dp
+                                        ) {
+                                            visibleBottomNavItems.forEach { item ->
+                                                val selected = currentTab == item.tab
+                                                NavigationBarItem(
+                                                    selected = selected,
+                                                    onClick = { navigateTo(item.tab, 0) },
+                                                    icon = {
+                                                        Icon(
+                                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                            contentDescription = item.label
+                                                        )
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            text = item.label,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    },
+                                                    colors = NavigationBarItemDefaults.colors(
+                                                        selectedIconColor = AmberSecondary,
+                                                        selectedTextColor = AmberSecondary,
+                                                        indicatorColor = AmberSecondary.copy(alpha = 0.14f),
+                                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    ),
+                                                    modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
-                    ) { innerPadding ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                        ) {
-                            if (useExecutiveWideLayout) {
-                                ExecutiveNavySidebar(
-                                    currentTab = currentTab,
-                                    projectsSubTab = projectsSubTab,
-                                    resourcesSubTab = resourcesSubTab,
-                                    financeSubTab = financeSubTab,
-                                    reportsSubTab = reportsSubTab,
-                                    permissions = permissions,
-                                    sectorProfile = sectorProfile,
-                                    homeLabel = cs.homeNavLabel,
-                                    onNavigate = navigateTo,
-                                    onOpenChat = { activeSheet = ActiveTopBarSheet.CHAT },
-                                    onOpenProfile = { activeSheet = ActiveTopBarSheet.PROFILE },
-                                    onOpenCompanySwitcher = { showCompanySwitcherDialog = true }
-                                )
-                            }
+                        ) { innerPadding ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding)
+                            ) {
+                                if (useExecutiveWideLayout) {
+                                    ExecutiveNavySidebar(
+                                        currentTab = currentTab,
+                                        projectsSubTab = projectsSubTab,
+                                        resourcesSubTab = resourcesSubTab,
+                                        financeSubTab = financeSubTab,
+                                        reportsSubTab = reportsSubTab,
+                                        permissions = permissions,
+                                        sectorProfile = sectorProfile,
+                                        visibleModules = visibleModules,
+                                        homeLabel = cs.homeNavLabel,
+                                        onNavigate = navigateTo,
+                                        onOpenChat = { activeSheet = ActiveTopBarSheet.CHAT },
+                                        onOpenProfile = { activeSheet = ActiveTopBarSheet.PROFILE },
+                                        onOpenCompanySwitcher = { showCompanySwitcherDialog = true }
+                                    )
+                                }
 
                             Box(
                                 modifier = Modifier.fillMaxSize(),
@@ -694,7 +879,7 @@ fun BtpAppRoot(application: BtpApplication) {
                                         .fillMaxSize()
                                         .widthIn(max = 1240.dp)
                                 ) {
-                                    if (!currentRoute.isRootHome) {
+                                    if (!currentRoute.isRootHome && useExecutiveWideLayout) {
                                         val breadcrumbs = remember(currentRoute, strings, cs, sectorProfile) {
                                             buildBreadcrumbs(currentRoute, strings, cs, sectorProfile)
                                         }
@@ -791,6 +976,24 @@ fun BtpAppRoot(application: BtpApplication) {
                                                             enterpriseViewModel.recordMaintenance(mLog, actorName)
                                                         },
                                                         onRecordMovement = enterpriseViewModel::recordMovement,
+                                                        documentRequests = documentRequests,
+                                                        onSubmitDocumentRequest = { emp, docType, proj, notes, autoApprove ->
+                                                            enterpriseViewModel.submitDocumentRequest(
+                                                                employee = emp,
+                                                                documentType = docType,
+                                                                projectName = proj,
+                                                                requestedBy = actorName,
+                                                                notes = notes,
+                                                                autoApprove = autoApprove,
+                                                                approverName = actorName
+                                                            )
+                                                        },
+                                                        onApproveDocumentRequest = { req, pdfPath ->
+                                                            enterpriseViewModel.approveDocumentRequest(req, actorName, pdfPath)
+                                                        },
+                                                        onRejectDocumentRequest = { req, reason ->
+                                                            enterpriseViewModel.rejectDocumentRequest(req, actorName, reason)
+                                                        },
                                                         onFeedback = { msg ->
                                                             coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                                                         }
@@ -804,10 +1007,22 @@ fun BtpAppRoot(application: BtpApplication) {
                                                         currency = preferences.currencySymbol,
                                                         currentLanguage = currentLanguage,
                                                         sectorProfile = sectorProfile,
+                                                        activeWorkspace = activeWorkspace,
                                                         onSelectLanguage = authViewModel::setLanguage,
                                                         onNavigate = navigateTo,
                                                         onOpenCompanySwitcher = { showCompanySwitcherDialog = true },
                                                         onOpenChat = { activeSheet = ActiveTopBarSheet.CHAT },
+                                                        onOpenClients = {
+                                                            navigateToRoute(
+                                                                NavRoute(tab = BtpDestinationTab.FINANCE, subTab = 2, partnerTypeTab = 0)
+                                                            )
+                                                        },
+                                                        onOpenSuppliers = {
+                                                            navigateToRoute(
+                                                                NavRoute(tab = BtpDestinationTab.FINANCE, subTab = 2, partnerTypeTab = 1)
+                                                            )
+                                                        },
+                                                        onUpdateWorkspaceModules = authViewModel::updateWorkspaceEnabledModules,
                                                         onLogout = authViewModel::logout,
                                                         permissions = permissions,
                                                         listState = dashboardListState,
@@ -902,6 +1117,10 @@ fun BtpAppRoot(application: BtpApplication) {
                                                         onRecordVehicleTrip = { trip ->
                                                             enterpriseViewModel.recordVehicleTrip(trip, authState.currentUser?.fullName ?: "مسؤول النقل")
                                                         },
+                                                        stockMovements = stockMovements,
+                                                        purchaseOrders = purchaseOrders,
+                                                        onRecordStockMovement = enterpriseViewModel::recordStockMovement,
+                                                        onSavePurchaseOrder = enterpriseViewModel::savePurchaseOrder,
                                                         onFeedback = { msg ->
                                                             coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                                                         }
@@ -1045,6 +1264,7 @@ fun BtpAppRoot(application: BtpApplication) {
                                     }
                                 }
                             }
+                        }
                         }
                     }
 
@@ -1353,6 +1573,228 @@ fun BtpAppRoot(application: BtpApplication) {
 }
 
 @Composable
+private fun VeltronNavigationDrawerSheet(
+    currentUser: UserAccountEntity?,
+    companyName: String,
+    sectorProfile: SectorProfile,
+    currentLanguage: AppLanguage,
+    isDark: Boolean,
+    pendingTasksCount: Int,
+    syncState: SyncState,
+    visibleModules: List<VeltronModuleKey>,
+    onSelectModule: (VeltronModuleKey) -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenQuickActions: () -> Unit,
+    onOpenTasksCenter: () -> Unit,
+    onOpenSyncStatus: () -> Unit,
+    onOpenLanguagePicker: () -> Unit,
+    onToggleDarkTheme: (Boolean) -> Unit,
+    onOpenCompanySwitcher: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onLogout: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val tb = strings.topBar
+    ModalDrawerSheet(
+        drawerContainerColor = NavyPrimaryDark,
+        drawerContentColor = Color.White,
+        modifier = Modifier.widthIn(max = 310.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                color = Color.White.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenProfile)
+                    .testTag("topbar_profile_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(10.dp)
+                ) {
+                    BtpBrandEmblem(size = 44.dp, onDarkBackground = true)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentUser?.fullName ?: "VELTRON MANAGER",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "$companyName • ${sectorProfile.shortBadge}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AmberBright,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        currentUser?.let {
+                            Text(
+                                text = tb.translateRole(it.role),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Quick utility pills inside drawer (Language, Tasks, Quick Add, Sync)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    color = AmberSecondary.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenQuickActions)
+                        .testTag("topbar_quick_actions_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "+ ${tb.quickActionsTitle}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = AmberBright,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp)
+                        )
+                    }
+                }
+                Surface(
+                    color = Color.White.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenLanguagePicker)
+                        .testTag("dashboard_language_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = currentLanguage.nativeName,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            SidebarNavRow(
+                label = if (pendingTasksCount > 0) "${tb.tasksCenterTitle} ($pendingTasksCount)" else tb.tasksCenterTitle,
+                icon = Icons.Default.CalendarMonth,
+                isActive = false,
+                onClick = onOpenTasksCenter,
+                testTag = "topbar_tasks_button"
+            )
+
+            SidebarNavRow(
+                label = when (syncState) {
+                    SyncState.ONLINE -> "${tb.syncStatusTitle}: ${tb.syncOnline}"
+                    SyncState.OFFLINE -> "${tb.syncStatusTitle}: ${tb.syncOffline}"
+                    SyncState.SYNCHRONIZING -> tb.syncSynchronizing
+                    SyncState.SYNC_ERROR -> "${tb.syncStatusTitle}: ${tb.syncError}"
+                },
+                icon = if (syncState == SyncState.ONLINE) Icons.Default.CheckCircle else Icons.Default.CloudOff,
+                isActive = false,
+                onClick = onOpenSyncStatus,
+                testTag = "topbar_sync_button"
+            )
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+
+            visibleModules.forEach { key ->
+                SidebarNavRow(
+                    label = key.label(currentLanguage),
+                    icon = key.icon,
+                    isActive = false,
+                    onClick = { onSelectModule(key) },
+                    testTag = "drawer_module_${key.id.lowercase()}"
+                )
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(vertical = 4.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onToggleDarkTheme(!isDark) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isDark) Icons.Default.DarkMode else Icons.Default.LightMode,
+                        contentDescription = strings.themeDark,
+                        tint = AmberBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = strings.themeDark,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White
+                    )
+                }
+                Switch(
+                    checked = isDark,
+                    onCheckedChange = onToggleDarkTheme
+                )
+            }
+
+            SidebarNavRow(
+                label = "تبديل / تسجيل شركة",
+                icon = Icons.Default.SwapHoriz,
+                isActive = false,
+                onClick = onOpenCompanySwitcher
+            )
+
+            SidebarNavRow(
+                label = strings.companySettingsTitle,
+                icon = Icons.Filled.Security,
+                isActive = false,
+                onClick = onOpenSettings
+            )
+
+            SidebarNavRow(
+                label = strings.lockExitBtn,
+                icon = Icons.Default.Logout,
+                isActive = false,
+                onClick = onLogout
+            )
+        }
+    }
+}
+
+@Composable
 private fun ExecutiveNavySidebar(
     currentTab: BtpDestinationTab,
     projectsSubTab: Int,
@@ -1361,6 +1803,7 @@ private fun ExecutiveNavySidebar(
     reportsSubTab: Int,
     permissions: RolePermissions,
     sectorProfile: SectorProfile,
+    visibleModules: List<VeltronModuleKey>,
     homeLabel: String,
     onNavigate: (BtpDestinationTab, Int) -> Unit,
     onOpenChat: () -> Unit,
@@ -1369,6 +1812,7 @@ private fun ExecutiveNavySidebar(
 ) {
     val labels = sectorProfile.moduleTitles
     fun modTitle(idx: Int, fallback: String): String = labels.getOrNull(idx)?.title ?: fallback
+    val enabledSet = remember(visibleModules) { visibleModules.toSet() }
 
     Column(
         modifier = Modifier
@@ -1395,39 +1839,45 @@ private fun ExecutiveNavySidebar(
                 onClick = { onNavigate(BtpDestinationTab.DASHBOARD, 0) },
                 testTag = "nav_dashboard"
             )
-            SidebarNavRow(
-                label = modTitle(0, "Projects"),
-                icon = Icons.Filled.Apartment,
-                isActive = currentTab == BtpDestinationTab.PROJECTS && projectsSubTab == 0,
-                onClick = { onNavigate(BtpDestinationTab.PROJECTS, 0) },
-                testTag = "nav_projects"
-            )
-            SidebarNavRow(
-                label = modTitle(1, "Sites"),
-                icon = Icons.Filled.Domain,
-                isActive = currentTab == BtpDestinationTab.PROJECTS && projectsSubTab == 1,
-                onClick = { onNavigate(BtpDestinationTab.PROJECTS, 1) }
-            )
-            SidebarNavRow(
-                label = modTitle(2, "Schedule"),
-                icon = Icons.Filled.CalendarMonth,
-                isActive = currentTab == BtpDestinationTab.PROJECTS && projectsSubTab == 2,
-                onClick = { onNavigate(BtpDestinationTab.PROJECTS, 2) }
-            )
-            SidebarNavRow(
-                label = modTitle(4, "Equipment"),
-                icon = Icons.Filled.PrecisionManufacturing,
-                isActive = currentTab == BtpDestinationTab.RESOURCES && resourcesSubTab == 1,
-                onClick = { onNavigate(BtpDestinationTab.RESOURCES, 1) },
-                testTag = "nav_resources"
-            )
-            SidebarNavRow(
-                label = modTitle(8, "Stock"),
-                icon = Icons.Filled.Inventory2,
-                isActive = currentTab == BtpDestinationTab.RESOURCES && resourcesSubTab == 2,
-                onClick = { onNavigate(BtpDestinationTab.RESOURCES, 2) }
-            )
-            if (permissions.canViewFinance) {
+            if (VeltronModuleKey.PROJECTS in enabledSet) {
+                SidebarNavRow(
+                    label = modTitle(0, "Projects"),
+                    icon = Icons.Filled.Apartment,
+                    isActive = currentTab == BtpDestinationTab.PROJECTS && projectsSubTab == 0,
+                    onClick = { onNavigate(BtpDestinationTab.PROJECTS, 0) },
+                    testTag = "nav_projects"
+                )
+                SidebarNavRow(
+                    label = modTitle(1, "Sites"),
+                    icon = Icons.Filled.Domain,
+                    isActive = currentTab == BtpDestinationTab.PROJECTS && projectsSubTab == 1,
+                    onClick = { onNavigate(BtpDestinationTab.PROJECTS, 1) }
+                )
+                SidebarNavRow(
+                    label = modTitle(2, "Schedule"),
+                    icon = Icons.Filled.CalendarMonth,
+                    isActive = currentTab == BtpDestinationTab.PROJECTS && projectsSubTab == 2,
+                    onClick = { onNavigate(BtpDestinationTab.PROJECTS, 2) }
+                )
+            }
+            if (VeltronModuleKey.EQUIPMENT in enabledSet) {
+                SidebarNavRow(
+                    label = modTitle(4, "Equipment"),
+                    icon = Icons.Filled.PrecisionManufacturing,
+                    isActive = currentTab == BtpDestinationTab.RESOURCES && resourcesSubTab == 1,
+                    onClick = { onNavigate(BtpDestinationTab.RESOURCES, 1) },
+                    testTag = "nav_resources"
+                )
+            }
+            if (VeltronModuleKey.STOCK in enabledSet || VeltronModuleKey.PURCHASES in enabledSet) {
+                SidebarNavRow(
+                    label = modTitle(8, "Stock"),
+                    icon = Icons.Filled.Inventory2,
+                    isActive = currentTab == BtpDestinationTab.RESOURCES && resourcesSubTab == 2,
+                    onClick = { onNavigate(BtpDestinationTab.RESOURCES, 2) }
+                )
+            }
+            if (permissions.canViewFinance && (VeltronModuleKey.FINANCE in enabledSet || VeltronModuleKey.ACCOUNTING in enabledSet || VeltronModuleKey.INVOICES in enabledSet)) {
                 SidebarNavRow(
                     label = modTitle(10, "Finance"),
                     icon = Icons.Filled.AccountBalanceWallet,
@@ -1436,25 +1886,31 @@ private fun ExecutiveNavySidebar(
                     testTag = "nav_finance"
                 )
             }
-            SidebarNavRow(
-                label = modTitle(11, "HR"),
-                icon = Icons.Filled.Groups,
-                isActive = currentTab == BtpDestinationTab.RESOURCES && resourcesSubTab == 0,
-                onClick = { onNavigate(BtpDestinationTab.RESOURCES, 0) }
-            )
-            SidebarNavRow(
-                label = modTitle(7, "Reports"),
-                icon = Icons.Filled.Assessment,
-                isActive = currentTab == BtpDestinationTab.REPORTS && reportsSubTab == 0,
-                onClick = { onNavigate(BtpDestinationTab.REPORTS, 0) },
-                testTag = "nav_reports"
-            )
-            SidebarNavRow(
-                label = modTitle(15, "Chat"),
-                icon = Icons.Filled.ChatBubbleOutline,
-                isActive = false,
-                onClick = onOpenChat
-            )
+            if (VeltronModuleKey.WORKERS in enabledSet || VeltronModuleKey.HR in enabledSet) {
+                SidebarNavRow(
+                    label = modTitle(11, "HR"),
+                    icon = Icons.Filled.Groups,
+                    isActive = currentTab == BtpDestinationTab.RESOURCES && resourcesSubTab == 0,
+                    onClick = { onNavigate(BtpDestinationTab.RESOURCES, 0) }
+                )
+            }
+            if (VeltronModuleKey.REPORTS in enabledSet) {
+                SidebarNavRow(
+                    label = modTitle(7, "Reports"),
+                    icon = Icons.Filled.Assessment,
+                    isActive = currentTab == BtpDestinationTab.REPORTS && reportsSubTab == 0,
+                    onClick = { onNavigate(BtpDestinationTab.REPORTS, 0) },
+                    testTag = "nav_reports"
+                )
+            }
+            if (VeltronModuleKey.MESSAGES in enabledSet) {
+                SidebarNavRow(
+                    label = modTitle(15, "Chat"),
+                    icon = Icons.Filled.ChatBubbleOutline,
+                    isActive = false,
+                    onClick = onOpenChat
+                )
+            }
             SidebarNavRow(
                 label = modTitle(13, "Security"),
                 icon = Icons.Filled.Security,

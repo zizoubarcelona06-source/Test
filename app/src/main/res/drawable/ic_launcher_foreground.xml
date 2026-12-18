@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/img_btp_manager_logo"
+        android:drawable="@drawable/app_icon_veltron_1797598804335"
         android:gravity="center" />
 </layer-list>

@@ -339,8 +339,8 @@ fun BtpSegmentedTabs(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
         shape = RoundedCornerShape(14.dp)
     ) {
         val useScroll = tabs.size > 3
@@ -361,13 +361,12 @@ fun BtpSegmentedTabs(
                         .clickable { onSelect(index) }
                         .testTag("tab_$index"),
                     color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    shape = RoundedCornerShape(10.dp),
-                    shadowElevation = if (selected) 2.dp else 0.dp
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.padding(
-                            horizontal = if (useScroll) 14.dp else 6.dp,
+                            horizontal = if (useScroll) 14.dp else 8.dp,
                             vertical = 8.dp
                         )
                     ) {
@@ -533,8 +532,8 @@ fun ItemActionsRow(
     onDelete: () -> Unit
 ) {
     val strings = LocalAppStrings.current
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        IconButton(onClick = onEdit, modifier = Modifier.size(40.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Default.Edit,
                 contentDescription = strings.edit,
@@ -542,7 +541,7 @@ fun ItemActionsRow(
                 modifier = Modifier.size(19.dp)
             )
         }
-        IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Default.DeleteOutline,
                 contentDescription = strings.delete,

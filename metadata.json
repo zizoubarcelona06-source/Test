@@ -1,6 +1,6 @@
 {
-  "name": "BTP Manager",
-  "description": "تطبيق متكامل لإدارة شركات البناء والأشغال العمومية يعمل دون اتصال بالإنترنت.",
+  "name": "Veltron Manager",
+  "description": "VELTRON MANAGER (One Platform • Multi-Business): منصة احترافية متعددة الأنشطة لإدارة الشركات والعمال والمخزون والمشاريع والمالية.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

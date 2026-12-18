@@ -23,14 +23,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -48,10 +46,15 @@ import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.NavyPrimaryDark
 import com.example.ui.theme.OrangeDeep
 import com.example.ui.theme.StatusDanger
+import com.example.ui.theme.VeltronGold
+import com.example.ui.theme.VeltronGoldBright
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * Custom geometric BTP Manager emblem faithfully combining architectural skyscrapers,
- * an orange tower crane, a bright construction hard hat, and a sweeping navy/orange wave.
+ * Custom geometric VELTRON MANAGER emblem combining a metallic architectural V,
+ * corporate skyline towers, a precision engineering gear, and an orbital gold/orange ring.
  */
 @Composable
 fun BtpBrandEmblem(
@@ -65,176 +68,132 @@ fun BtpBrandEmblem(
             val w = this.size.width
             val h = this.size.height
 
-            val buildingColor = if (onDarkBackground) Color.White else NavyPrimary
-            val slitColor = if (onDarkBackground) NavyPrimaryDark else Color.White
+            val towerColor = if (onDarkBackground) Color(0xFFE2E8F0) else NavyPrimary
+            val towerSlitColor = if (onDarkBackground) NavyPrimaryDark else Color.White
+            val gearColor = if (onDarkBackground) Color(0xFF94A3B8) else NavyPrimary.copy(alpha = 0.72f)
 
-            // 1. Tower Crane in Construction Orange (Upper Right)
-            val craneOrange = AmberSecondary
-            val mastX = w * 0.65f
-            val mastTop = h * 0.14f
-            val mastBot = h * 0.68f
-            // Vertical truss legs
-            drawLine(
-                color = craneOrange,
-                start = Offset(mastX - w * 0.036f, mastBot),
-                end = Offset(mastX - w * 0.036f, mastTop),
-                strokeWidth = w * 0.032f
-            )
-            drawLine(
-                color = craneOrange,
-                start = Offset(mastX + w * 0.036f, mastBot),
-                end = Offset(mastX + w * 0.036f, mastTop),
-                strokeWidth = w * 0.032f
-            )
-            // Truss rungs
-            for (step in 0..3) {
-                val yA = mastTop + h * (0.07f + step * 0.11f)
-                val yB = yA + h * 0.09f
-                drawLine(
-                    color = craneOrange,
-                    start = Offset(mastX - w * 0.036f, yA),
-                    end = Offset(mastX + w * 0.036f, yB),
-                    strokeWidth = w * 0.022f
+            // 1. Precision Technology Gear behind the right wing of the V
+            val gearCenter = Offset(w * 0.62f, h * 0.39f)
+            val outerR = w * 0.25f
+            val innerR = w * 0.185f
+            val toothCount = 10
+            val gearPath = Path()
+            for (i in 0 until toothCount) {
+                val baseAngle = (i * 2.0 * PI / toothCount)
+                val step = (2.0 * PI / toothCount) / 4.0
+                val a0 = baseAngle
+                val a1 = baseAngle + step
+                val a2 = baseAngle + step * 2.0
+                val a3 = baseAngle + step * 3.0
+                val p0 = Offset(
+                    gearCenter.x + (innerR * cos(a0)).toFloat(),
+                    gearCenter.y + (innerR * sin(a0)).toFloat()
                 )
+                val p1 = Offset(
+                    gearCenter.x + (outerR * cos(a1)).toFloat(),
+                    gearCenter.y + (outerR * sin(a1)).toFloat()
+                )
+                val p2 = Offset(
+                    gearCenter.x + (outerR * cos(a2)).toFloat(),
+                    gearCenter.y + (outerR * sin(a2)).toFloat()
+                )
+                val p3 = Offset(
+                    gearCenter.x + (innerR * cos(a3)).toFloat(),
+                    gearCenter.y + (innerR * sin(a3)).toFloat()
+                )
+                if (i == 0) gearPath.moveTo(p0.x, p0.y) else gearPath.lineTo(p0.x, p0.y)
+                gearPath.lineTo(p1.x, p1.y)
+                gearPath.lineTo(p2.x, p2.y)
+                gearPath.lineTo(p3.x, p3.y)
             }
-            // Crane horizontal boom
-            val boomY = h * 0.21f
-            drawLine(
-                color = craneOrange,
-                start = Offset(w * 0.30f, boomY),
-                end = Offset(w * 0.90f, boomY),
-                strokeWidth = w * 0.042f,
-                cap = StrokeCap.Round
-            )
-            // Peak & tension cables
-            val peak = Offset(mastX, h * 0.05f)
-            drawLine(
-                color = craneOrange,
-                start = peak,
-                end = Offset(w * 0.35f, boomY),
-                strokeWidth = w * 0.024f
-            )
-            drawLine(
-                color = craneOrange,
-                start = peak,
-                end = Offset(w * 0.87f, boomY),
-                strokeWidth = w * 0.024f
-            )
-            // Counterweight & hook cable
-            drawRoundRect(
-                color = OrangeDeep,
-                topLeft = Offset(w * 0.31f, boomY + h * 0.015f),
-                size = Size(w * 0.09f, h * 0.065f),
-                cornerRadius = CornerRadius(w * 0.02f, w * 0.02f)
-            )
-            drawLine(
-                color = AmberBright,
-                start = Offset(w * 0.83f, boomY),
-                end = Offset(w * 0.83f, h * 0.37f),
-                strokeWidth = w * 0.024f
-            )
-            drawArc(
-                color = AmberBright,
-                startAngle = 0f,
-                sweepAngle = 215f,
-                useCenter = false,
-                topLeft = Offset(w * 0.80f, h * 0.36f),
-                size = Size(w * 0.06f, h * 0.06f),
-                style = Stroke(width = w * 0.024f, cap = StrokeCap.Round)
+            gearPath.close()
+            drawPath(gearPath, color = gearColor.copy(alpha = 0.85f))
+            drawCircle(
+                color = if (onDarkBackground) NavyPrimaryDark else Color.White,
+                radius = w * 0.105f,
+                center = gearCenter
             )
 
-            // 2. Stepped Architectural Skyscrapers (Left & Center)
-            // Far left tall angled building
-            val leftTower = Path().apply {
-                moveTo(w * 0.13f, h * 0.72f)
-                lineTo(w * 0.13f, h * 0.30f)
-                lineTo(w * 0.28f, h * 0.22f)
-                lineTo(w * 0.28f, h * 0.68f)
+            // 2. Stepped Architectural Skyscrapers rising inside the V
+            val leftBuilding = Path().apply {
+                moveTo(w * 0.30f, h * 0.50f)
+                lineTo(w * 0.30f, h * 0.21f)
+                lineTo(w * 0.40f, h * 0.16f)
+                lineTo(w * 0.40f, h * 0.52f)
                 close()
             }
-            drawPath(leftTower, color = buildingColor)
-            for (row in 0..4) {
-                val wy = h * (0.33f + row * 0.062f)
+            drawPath(leftBuilding, color = towerColor)
+            for (row in 0..2) {
                 drawRect(
-                    color = slitColor,
-                    topLeft = Offset(w * 0.165f, wy),
-                    size = Size(w * 0.075f, h * 0.032f)
+                    color = towerSlitColor,
+                    topLeft = Offset(w * 0.325f, h * (0.24f + row * 0.065f)),
+                    size = Size(w * 0.05f, h * 0.032f)
                 )
             }
 
-            // Middle twin-column skyscraper
-            val midTower = Path().apply {
-                moveTo(w * 0.31f, h * 0.68f)
-                lineTo(w * 0.31f, h * 0.29f)
-                lineTo(w * 0.44f, h * 0.29f)
-                lineTo(w * 0.44f, h * 0.67f)
+            val centerTower = Path().apply {
+                moveTo(w * 0.42f, h * 0.56f)
+                lineTo(w * 0.42f, h * 0.11f)
+                lineTo(w * 0.53f, h * 0.15f)
+                lineTo(w * 0.53f, h * 0.55f)
                 close()
             }
-            drawPath(midTower, color = buildingColor)
+            drawPath(centerTower, color = if (onDarkBackground) Color.White else NavyPrimaryDark)
             drawRect(
-                color = slitColor,
-                topLeft = Offset(w * 0.345f, h * 0.34f),
-                size = Size(w * 0.028f, h * 0.27f)
+                color = towerSlitColor,
+                topLeft = Offset(w * 0.455f, h * 0.17f),
+                size = Size(w * 0.024f, h * 0.24f)
             )
             drawRect(
-                color = slitColor,
-                topLeft = Offset(w * 0.39f, h * 0.34f),
-                size = Size(w * 0.028f, h * 0.27f)
+                color = towerSlitColor,
+                topLeft = Offset(w * 0.49f, h * 0.19f),
+                size = Size(w * 0.022f, h * 0.22f)
             )
 
-            // Foreground sloped corporate block
-            val centerBlock = Path().apply {
-                moveTo(w * 0.46f, h * 0.69f)
-                lineTo(w * 0.46f, h * 0.42f)
-                lineTo(w * 0.62f, h * 0.37f)
-                lineTo(w * 0.62f, h * 0.69f)
-                close()
-            }
-            drawPath(centerBlock, color = buildingColor)
-
-            // 3. Construction Safety Hard Hat (Foreground Right)
-            val helmetCenter = Offset(w * 0.69f, h * 0.59f)
+            // 3. Orbital gold/orange precision arc sweeping around the emblem
             drawArc(
-                brush = Brush.verticalGradient(listOf(AmberBright, AmberSecondary, OrangeDeep)),
-                startAngle = 180f,
-                sweepAngle = 180f,
-                useCenter = true,
-                topLeft = Offset(helmetCenter.x - w * 0.16f, helmetCenter.y - h * 0.17f),
-                size = Size(w * 0.32f, h * 0.26f)
-            )
-            // Helmet top crown ridge
-            drawRoundRect(
-                color = AmberBright,
-                topLeft = Offset(helmetCenter.x - w * 0.035f, helmetCenter.y - h * 0.185f),
-                size = Size(w * 0.07f, h * 0.11f),
-                cornerRadius = CornerRadius(w * 0.03f, w * 0.03f)
-            )
-            // Helmet brim
-            drawRoundRect(
-                color = OrangeDeep,
-                topLeft = Offset(helmetCenter.x - w * 0.19f, helmetCenter.y - h * 0.045f),
-                size = Size(w * 0.38f, h * 0.055f),
-                cornerRadius = CornerRadius(w * 0.03f, w * 0.03f)
+                brush = Brush.horizontalGradient(listOf(VeltronGoldBright, AmberSecondary, OrangeDeep)),
+                startAngle = 158f,
+                sweepAngle = 212f,
+                useCenter = false,
+                topLeft = Offset(w * 0.08f, h * 0.27f),
+                size = Size(w * 0.84f, h * 0.40f),
+                style = Stroke(width = w * 0.036f, cap = StrokeCap.Round)
             )
 
-            // 4. Sweeping Dynamic Swoosh Wave across base (Orange & Navy)
-            val orangeWave = Path().apply {
-                moveTo(w * 0.04f, h * 0.78f)
-                quadraticBezierTo(w * 0.38f, h * 0.58f, w * 0.94f, h * 0.74f)
-                quadraticBezierTo(w * 0.42f, h * 0.67f, w * 0.04f, h * 0.84f)
-                close()
-            }
-            drawPath(orangeWave, color = AmberSecondary)
-
-            val navyWave = Path().apply {
-                moveTo(w * 0.06f, h * 0.87f)
-                quadraticBezierTo(w * 0.44f, h * 0.69f, w * 0.96f, h * 0.80f)
-                quadraticBezierTo(w * 0.48f, h * 0.77f, w * 0.06f, h * 0.92f)
+            // 4. Bold Geometric V (Left silver/white arm + Right orange/gold arm)
+            val leftWing = Path().apply {
+                moveTo(w * 0.14f, h * 0.30f)
+                lineTo(w * 0.34f, h * 0.30f)
+                lineTo(w * 0.51f, h * 0.78f)
+                lineTo(w * 0.42f, h * 0.86f)
                 close()
             }
             drawPath(
-                navyWave,
-                color = if (onDarkBackground) Color.White.copy(alpha = 0.88f) else NavyPrimary
+                leftWing,
+                brush = Brush.verticalGradient(
+                    colors = if (onDarkBackground) {
+                        listOf(Color.White, Color(0xFFCBD5E1))
+                    } else {
+                        listOf(NavyPrimary, NavyPrimaryDark)
+                    }
+                )
+            )
+
+            val rightWing = Path().apply {
+                moveTo(w * 0.42f, h * 0.86f)
+                lineTo(w * 0.66f, h * 0.32f)
+                lineTo(w * 0.84f, h * 0.32f)
+                lineTo(w * 0.50f, h * 0.89f)
+                close()
+            }
+            drawPath(
+                rightWing,
+                brush = Brush.linearGradient(
+                    colors = listOf(VeltronGoldBright, AmberSecondary, OrangeDeep),
+                    start = Offset(w * 0.66f, h * 0.32f),
+                    end = Offset(w * 0.48f, h * 0.88f)
+                )
             )
         }
     }
@@ -244,7 +203,7 @@ fun BtpBrandEmblem(
             modifier = modifier.size(size),
             shape = RoundedCornerShape(size * 0.24f),
             color = if (onDarkBackground) NavyPrimaryDark else Color.White,
-            border = BorderStroke(1.25.dp, AmberSecondary.copy(alpha = 0.75f)),
+            border = BorderStroke(1.25.dp, VeltronGold.copy(alpha = 0.82f)),
             shadowElevation = 4.dp
         ) {
             content()
@@ -257,13 +216,13 @@ fun BtpBrandEmblem(
 }
 
 /**
- * Centered vertical corporate brand lockup matching the signature BTP MANAGER poster & login hero.
+ * Centered vertical corporate brand lockup matching the VELTRON MANAGER identity.
  */
 @Composable
 fun BtpVerticalBrandLockup(
-    subtitle: String? = null,
+    subtitle: String? = "One Platform • Multi-Business",
     onDarkBackground: Boolean = true,
-    emblemSize: Dp = 88.dp,
+    emblemSize: Dp = 92.dp,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -277,69 +236,67 @@ fun BtpVerticalBrandLockup(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "BTP",
+            text = "VELTRON",
             style = MaterialTheme.typography.displaySmall.copy(
-                fontSize = 34.sp,
-                lineHeight = 36.sp,
-                letterSpacing = 1.6.sp
+                fontSize = 32.sp,
+                lineHeight = 34.sp,
+                letterSpacing = 2.2.sp
             ),
             fontWeight = FontWeight.ExtraBold,
             color = if (onDarkBackground) Color.White else NavyPrimary
         )
-        Text(
-            text = "MANAGER",
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = 21.sp,
-                lineHeight = 24.sp,
-                letterSpacing = 2.0.sp
-            ),
-            fontWeight = FontWeight.ExtraBold,
-            color = AmberSecondary
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth(0.74f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(VeltronGold)
+            )
+            Text(
+                text = "MANAGER",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp,
+                    letterSpacing = 2.6.sp
+                ),
+                fontWeight = FontWeight.ExtraBold,
+                color = VeltronGoldBright,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(VeltronGold)
+            )
+        }
         if (!subtitle.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.fillMaxWidth(0.86f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(0.22f)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(AmberSecondary)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = if (onDarkBackground) Color.White.copy(alpha = 0.90f) else NavyPrimary.copy(alpha = 0.85f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .weight(0.22f)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(AmberSecondary)
-                )
-            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (onDarkBackground) Color.White.copy(alpha = 0.92f) else NavyPrimary.copy(alpha = 0.85f),
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 /**
- * Horizontal brand lockup displaying BTP MANAGER emblem and wordmark.
+ * Horizontal brand lockup displaying VELTRON MANAGER emblem and wordmark.
  */
 @Composable
 fun BtpBrandHeaderLockup(
-    subtitle: String? = null,
+    subtitle: String? = "One Platform • Multi-Business",
     onDarkBackground: Boolean = false,
     useRasterLogo: Boolean = false,
     modifier: Modifier = Modifier
@@ -352,13 +309,13 @@ fun BtpBrandHeaderLockup(
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = NavyPrimaryDark,
-                border = BorderStroke(1.5.dp, AmberSecondary.copy(alpha = 0.8f)),
+                border = BorderStroke(1.5.dp, VeltronGold.copy(alpha = 0.85f)),
                 shadowElevation = 6.dp,
                 modifier = Modifier.size(56.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_btp_manager_logo),
-                    contentDescription = "BTP MANAGER",
+                    painter = painterResource(id = R.drawable.app_icon_veltron_1797598804335),
+                    contentDescription = "VELTRON MANAGER",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.clip(RoundedCornerShape(16.dp))
                 )
@@ -372,12 +329,12 @@ fun BtpBrandHeaderLockup(
         Column(verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "BTP",
-                    style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 0.8.sp),
+                    text = "VELTRON",
+                    style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 1.0.sp),
                     fontWeight = FontWeight.ExtraBold,
                     color = if (onDarkBackground) Color.White else NavyPrimary
                 )
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Surface(
                     color = AmberSecondary,
                     shape = RoundedCornerShape(6.dp)
@@ -406,8 +363,7 @@ fun BtpBrandHeaderLockup(
 }
 
 /**
- * Unified corporate icon tile for all 16 BTP modules, KPIs, and cards.
- * Uses a clean, crisp tinted geometric surface with vibrant architectural iconography.
+ * Unified corporate icon tile for all 16 VELTRON modules, KPIs, and cards.
  */
 @Composable
 fun BtpUnifiedModuleIcon(

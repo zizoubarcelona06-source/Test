@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "BTP Manager"
+rootProject.name = "Veltron Manager"
 
 include(":app")

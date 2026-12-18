@@ -54,8 +54,11 @@ import com.example.data.local.dao.FinancialLedgerDao
 import com.example.data.local.dao.PayrollBatchDao
 import com.example.data.local.dao.PayrollPaymentDao
 import com.example.data.local.dao.PayrollWorkerItemDao
+import com.example.data.local.dao.ProfessionalDocumentRequestDao
 import com.example.data.local.dao.ProjectTenderDao
+import com.example.data.local.dao.PurchaseOrderDao
 import com.example.data.local.dao.SiteDailyLogDao
+import com.example.data.local.dao.StockMovementDao
 import com.example.data.local.dao.VehicleDao
 import com.example.data.local.dao.VehicleTripLogDao
 import com.example.data.local.dao.WarehouseDao
@@ -69,8 +72,11 @@ import com.example.data.local.entity.FinancialLedgerEntity
 import com.example.data.local.entity.PayrollBatchEntity
 import com.example.data.local.entity.PayrollPaymentEntity
 import com.example.data.local.entity.PayrollWorkerItemEntity
+import com.example.data.local.entity.ProfessionalDocumentRequestEntity
 import com.example.data.local.entity.ProjectTenderEntity
+import com.example.data.local.entity.PurchaseOrderEntity
 import com.example.data.local.entity.SiteDailyLogEntity
+import com.example.data.local.entity.StockMovementEntity
 import com.example.data.local.entity.SyncOutboxEntity
 import com.example.data.local.entity.UserAccountEntity
 import com.example.data.local.entity.UserSessionDeviceEntity
@@ -117,9 +123,12 @@ import com.example.data.local.entity.WorkerTransactionEntity
         ProjectTenderEntity::class,
         FinancialLedgerEntity::class,
         FinancialAuditLogEntity::class,
-        CurrencyRateEntity::class
+        CurrencyRateEntity::class,
+        StockMovementEntity::class,
+        PurchaseOrderEntity::class,
+        ProfessionalDocumentRequestEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class BtpDatabase : RoomDatabase() {
@@ -159,6 +168,9 @@ abstract class BtpDatabase : RoomDatabase() {
     abstract fun financialLedgerDao(): FinancialLedgerDao
     abstract fun financialAuditLogDao(): FinancialAuditLogDao
     abstract fun currencyRateDao(): CurrencyRateDao
+    abstract fun stockMovementDao(): StockMovementDao
+    abstract fun purchaseOrderDao(): PurchaseOrderDao
+    abstract fun professionalDocumentRequestDao(): ProfessionalDocumentRequestDao
 
     companion object {
         @Volatile
@@ -707,6 +719,129 @@ abstract class BtpDatabase : RoomDatabase() {
             }
         }
 
+        private fun addColumnIfMissing(
+            db: SupportSQLiteDatabase,
+            table: String,
+            column: String,
+            definition: String
+        ) {
+            var exists = false
+            db.query("PRAGMA table_info($table)").use { cursor ->
+                val nameIdx = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (nameIdx >= 0 && cursor.getString(nameIdx).equals(column, ignoreCase = true)) {
+                        exists = true
+                        break
+                    }
+                }
+            }
+            if (!exists) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN $column $definition")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "company_workspaces", "enabledModulesCsv", "TEXT NOT NULL DEFAULT ''")
+                addColumnIfMissing(db, "company_workspaces", "logoUri", "TEXT NOT NULL DEFAULT ''")
+                addColumnIfMissing(db, "company_workspaces", "phone", "TEXT NOT NULL DEFAULT ''")
+                addColumnIfMissing(db, "company_workspaces", "address", "TEXT NOT NULL DEFAULT ''")
+
+                addColumnIfMissing(db, "user_accounts", "companyId", "TEXT NOT NULL DEFAULT '$DEFAULT_COMPANY_ID'")
+                addColumnIfMissing(db, "user_accounts", "assignedProjectName", "TEXT NOT NULL DEFAULT ''")
+                addColumnIfMissing(db, "user_accounts", "recoveryHint", "TEXT NOT NULL DEFAULT ''")
+
+                addColumnIfMissing(db, "employees", "professionalCode", "TEXT NOT NULL DEFAULT ''")
+                addColumnIfMissing(db, "employees", "endDate", "TEXT NOT NULL DEFAULT ''")
+                addColumnIfMissing(db, "employees", "diplomaPhotoUrisCsv", "TEXT NOT NULL DEFAULT ''")
+                addColumnIfMissing(db, "employees", "projectHistoryCsv", "TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE employees SET professionalCode = 'EMP-' || id WHERE professionalCode = ''")
+
+                addColumnIfMissing(db, "chat_messages", "companyId", "TEXT NOT NULL DEFAULT '$DEFAULT_COMPANY_ID'")
+                addColumnIfMissing(db, "chat_messages", "deliveryStatus", "TEXT NOT NULL DEFAULT 'SENT'")
+                addColumnIfMissing(db, "chat_messages", "durationSec", "INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    UPDATE chat_messages
+                    SET companyId = COALESCE(
+                        (SELECT c.companyId FROM chat_channels c WHERE c.id = chat_messages.channelId LIMIT 1),
+                        '$DEFAULT_COMPANY_ID'
+                    )
+                    """.trimIndent()
+                )
+
+                addColumnIfMissing(db, "user_session_devices", "companyId", "TEXT NOT NULL DEFAULT '$DEFAULT_COMPANY_ID'")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS stock_movements (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        materialId INTEGER NOT NULL,
+                        materialName TEXT NOT NULL,
+                        movementType TEXT NOT NULL,
+                        quantity REAL NOT NULL,
+                        unit TEXT NOT NULL,
+                        unitPrice REAL NOT NULL,
+                        totalValue REAL NOT NULL,
+                        projectName TEXT NOT NULL,
+                        supplierName TEXT NOT NULL,
+                        warehouseName TEXT NOT NULL,
+                        date TEXT NOT NULL,
+                        recordedBy TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        ledgerLinked INTEGER NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS purchase_orders (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        orderNumber TEXT NOT NULL,
+                        supplierName TEXT NOT NULL,
+                        projectName TEXT NOT NULL,
+                        materialId INTEGER,
+                        materialName TEXT NOT NULL,
+                        quantity REAL NOT NULL,
+                        unit TEXT NOT NULL,
+                        unitPrice REAL NOT NULL,
+                        totalAmount REAL NOT NULL,
+                        paidAmount REAL NOT NULL,
+                        currency TEXT NOT NULL,
+                        paymentMethod TEXT NOT NULL,
+                        orderDate TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS professional_document_requests (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        requestNumber TEXT NOT NULL,
+                        employeeId INTEGER NOT NULL,
+                        employeeName TEXT NOT NULL,
+                        professionalCode TEXT NOT NULL,
+                        documentType TEXT NOT NULL,
+                        projectName TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        requestedBy TEXT NOT NULL,
+                        requestedAt INTEGER NOT NULL,
+                        approvedBy TEXT NOT NULL,
+                        approvedAt INTEGER,
+                        rejectionReason TEXT NOT NULL,
+                        pdfFilePath TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        companyId TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): BtpDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -714,7 +849,13 @@ abstract class BtpDatabase : RoomDatabase() {
                     BtpDatabase::class.java,
                     "btp_manager_offline.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
+                    )
                     .build()
                 INSTANCE = instance
                 instance

@@ -22,10 +22,13 @@ import com.example.core.security.RolePermissionPolicy
 import com.example.core.security.SecurityUtils
 import com.example.data.local.BtpDatabase
 import com.example.data.local.entity.DEFAULT_COMPANY_ID
+import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.EquipmentEntity
+import com.example.data.local.entity.MaterialEntity
 import com.example.data.local.entity.ProjectEntity
 import com.example.data.repository.AuthResult
 import com.example.data.repository.BtpRepository
+import com.example.data.repository.ExtendedOperationsRepository
 import com.example.ui.screens.dashboard.BtpDestinationTab
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -43,10 +46,10 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @Test
-    fun `app name matches BTP Manager`() {
+    fun `app name matches Veltron Manager`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("BTP Manager", appName)
+        assertEquals("Veltron Manager", appName)
     }
 
     @Test
@@ -567,5 +570,308 @@ class ExampleRobolectricTest {
         assertEquals(BtpDestinationTab.FINANCE, nav.currentRoute.tab)
         assertEquals(2, nav.currentRoute.subTab)
         assertEquals(1, nav.currentRoute.partnerTypeTab)
+    }
+
+    @Test
+    fun `non destructive migration 6 to 7 preserves existing records and backfills EMP codes and companyId`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_6_7_veltron.db"
+        context.deleteDatabase(dbName)
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(6) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS user_accounts (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                companyId TEXT NOT NULL,
+                                fullName TEXT NOT NULL,
+                                username TEXT NOT NULL,
+                                phone TEXT NOT NULL,
+                                role TEXT NOT NULL,
+                                branchName TEXT NOT NULL,
+                                preferredLanguageCode TEXT NOT NULL,
+                                avatarUri TEXT NOT NULL,
+                                rewardPoints INTEGER NOT NULL,
+                                passwordHash TEXT NOT NULL,
+                                salt TEXT NOT NULL,
+                                isActive INTEGER NOT NULL,
+                                createdAt INTEGER NOT NULL,
+                                lastLoginAt INTEGER
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS company_workspaces (
+                                id TEXT PRIMARY KEY NOT NULL,
+                                name TEXT NOT NULL,
+                                sectorCode TEXT NOT NULL,
+                                customSectorTitle TEXT NOT NULL,
+                                customSectorTagline TEXT NOT NULL,
+                                currencySymbol TEXT NOT NULL,
+                                inviteCode TEXT NOT NULL,
+                                isCloudSynced INTEGER NOT NULL,
+                                ownerUid TEXT NOT NULL,
+                                createdAt INTEGER NOT NULL
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS employees (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                companyId TEXT NOT NULL,
+                                fullName TEXT NOT NULL,
+                                role TEXT NOT NULL,
+                                phone TEXT NOT NULL,
+                                nationalId TEXT NOT NULL,
+                                dailyWage REAL NOT NULL,
+                                assignedSiteName TEXT NOT NULL,
+                                attendanceStatus TEXT NOT NULL,
+                                hireDate TEXT NOT NULL,
+                                isActive INTEGER NOT NULL,
+                                photoUri TEXT NOT NULL,
+                                specialty TEXT NOT NULL,
+                                experienceYears INTEGER NOT NULL,
+                                qualifications TEXT NOT NULL,
+                                wageType TEXT NOT NULL,
+                                hourlyRate REAL NOT NULL,
+                                monthlySalary REAL NOT NULL,
+                                workedDays INTEGER NOT NULL,
+                                workedHours REAL NOT NULL,
+                                overtimeHours REAL NOT NULL,
+                                advancesTotal REAL NOT NULL,
+                                debtsTotal REAL NOT NULL,
+                                bonusesTotal REAL NOT NULL,
+                                deductionsTotal REAL NOT NULL,
+                                performanceRating REAL NOT NULL,
+                                rewardPoints INTEGER NOT NULL,
+                                assignedProjectName TEXT NOT NULL
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS chat_channels (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                companyId TEXT NOT NULL,
+                                name TEXT NOT NULL,
+                                channelType TEXT NOT NULL,
+                                projectName TEXT NOT NULL,
+                                participantIdsCsv TEXT NOT NULL,
+                                lastMessagePreview TEXT NOT NULL,
+                                lastMessageAt INTEGER NOT NULL,
+                                unreadCount INTEGER NOT NULL
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS chat_messages (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                channelId INTEGER NOT NULL,
+                                senderUserId INTEGER NOT NULL,
+                                senderName TEXT NOT NULL,
+                                senderRole TEXT NOT NULL,
+                                content TEXT NOT NULL,
+                                attachmentType TEXT NOT NULL,
+                                attachmentName TEXT NOT NULL,
+                                attachmentUri TEXT NOT NULL,
+                                timestamp INTEGER NOT NULL,
+                                isRead INTEGER NOT NULL
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS user_session_devices (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                userId INTEGER NOT NULL,
+                                deviceName TEXT NOT NULL,
+                                deviceModel TEXT NOT NULL,
+                                locationLabel TEXT NOT NULL,
+                                lastActiveAt INTEGER NOT NULL,
+                                isCurrentDevice INTEGER NOT NULL,
+                                isActive INTEGER NOT NULL
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO employees (
+                                companyId, fullName, role, phone, nationalId, dailyWage,
+                                assignedSiteName, attendanceStatus, hireDate, isActive,
+                                photoUri, specialty, experienceYears, qualifications,
+                                wageType, hourlyRate, monthlySalary, workedDays,
+                                workedHours, overtimeHours, advancesTotal, debtsTotal,
+                                bonusesTotal, deductionsTotal, performanceRating, rewardPoints, assignedProjectName
+                            ) VALUES (
+                                '$DEFAULT_COMPANY_ID', 'كريم بناء', 'بناء', '0550112233', '1990', 3000.0,
+                                'Site A', 'حاضر', '2025-01-01', 1,
+                                '', 'بناء', 5, 'شهادة',
+                                'يومي', 400.0, 60000.0, 20,
+                                160.0, 4.0, 0.0, 0.0,
+                                0.0, 0.0, 4.5, 100, 'مشروع الأفق'
+                            )
+                            """.trimIndent()
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        val rawDb = helper.writableDatabase
+        BtpDatabase.MIGRATION_6_7.migrate(rawDb)
+
+        val empCursor = rawDb.query("SELECT fullName, professionalCode, endDate, diplomaPhotoUrisCsv FROM employees")
+        assertTrue(empCursor.moveToFirst())
+        assertEquals("كريم بناء", empCursor.getString(0))
+        assertTrue(empCursor.getString(1).startsWith("EMP-"))
+        assertEquals("", empCursor.getString(2))
+        assertEquals("", empCursor.getString(3))
+        empCursor.close()
+
+        val smCursor = rawDb.query("SELECT COUNT(*) FROM stock_movements")
+        assertTrue(smCursor.moveToFirst())
+        smCursor.close()
+
+        val docCursor = rawDb.query("SELECT COUNT(*) FROM professional_document_requests")
+        assertTrue(docCursor.moveToFirst())
+        docCursor.close()
+
+        rawDb.close()
+        helper.close()
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun `company registration isolates users passwords chat stock movements payroll guard and document requests`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, BtpDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = BtpRepository(db)
+            repo.initializeOfflineData()
+            val extRepo = ExtendedOperationsRepository(db, repo.activeCompanyId) { _, _, _, _ -> }
+
+            // 1. Register an isolated company + admin user
+            val regRes = repo.createCompanyWithAdmin(
+                companyName = "شركة النور للنقل",
+                sectorCode = "TRANSPORT",
+                currencySymbol = "د.ج",
+                adminFullName = "عمر المدير",
+                adminPhone = "0661112233",
+                adminPassword = "pass1234",
+                recoveryHint = "nour2026"
+            )
+            assertTrue(regRes.isSuccess)
+            val (ws, adminUser) = regRes.getOrThrow()
+            repo.setActiveCompanyId(ws.id)
+
+            // Verify user isolation across companies
+            val activeUsers = repo.users.first()
+            assertEquals(1, activeUsers.size)
+            assertEquals(ws.id, activeUsers.first().companyId)
+
+            // Password recovery works offline using hint/phone
+            val recRes = repo.recoverPassword("0661112233", "nour2026", "newpass99")
+            assertTrue(recRes.isSuccess)
+            val authNew = repo.authenticate("0661112233", "newpass99")
+            assertTrue(authNew is AuthResult.Success)
+
+            // 2. Stock movement ledger decrements inventory and logs project expense
+            val proj = repo.projects.first().first()
+            val matId = db.materialDao().insert(
+                MaterialEntity(
+                    companyId = ws.id,
+                    name = "إطارات شاحنة",
+                    sku = "TIR-01",
+                    unit = "قطعة",
+                    quantityInStock = 50.0,
+                    minThreshold = 10.0,
+                    unitPrice = 20_000.0,
+                    supplierName = "مؤسسة الأمل",
+                    warehouseLocation = "مخزن الشاحنات"
+                )
+            )
+            val mvRes = extRepo.recordStockMovement(
+                materialId = matId,
+                movementType = "PROJECT_ISSUE",
+                quantity = 4.0,
+                projectName = proj.name,
+                recordedBy = adminUser.fullName
+            )
+            assertTrue(mvRes.isSuccess)
+            val updatedMat = db.materialDao().getById(matId)!!
+            assertEquals(46.0, updatedMat.quantityInStock, 0.01)
+
+            // 3. Payroll duplicate-period guard avoids double-deducting worker advances
+            val empId = db.employeeDao().insert(
+                EmployeeEntity(
+                    companyId = ws.id,
+                    fullName = "يوسف السائق",
+                    role = "سائق شاحنة",
+                    phone = "0661998877",
+                    nationalId = "9901",
+                    dailyWage = 3500.0,
+                    assignedSiteName = "المقر",
+                    hireDate = "2026-01-01",
+                    workedDays = 20,
+                    advancesTotal = 5000.0
+                )
+            )
+            val batch1 = extRepo.generatePayrollBatch(
+                periodLabel = "2026-12",
+                projectFilter = "",
+                dueDate = "2026-12-31",
+                approvedBy = adminUser.fullName,
+                currency = "د.ج"
+            )
+            assertTrue(batch1.isSuccess)
+            val savedBatch1 = batch1.getOrThrow()
+            assertEquals(5000.0, savedBatch1.totalAdvancesDeducted, 0.01)
+
+            val dupBatch = extRepo.generatePayrollBatch(
+                periodLabel = "2026-12",
+                projectFilter = "",
+                dueDate = "2026-12-31",
+                approvedBy = adminUser.fullName,
+                currency = "د.ج"
+            )
+            assertTrue(dupBatch.isSuccess)
+            assertEquals(0.0, dupBatch.getOrThrow().totalAdvancesDeducted, 0.01)
+
+            val payRes = extRepo.recordPayrollPayment(
+                batch = savedBatch1,
+                amount = savedBatch1.netPayable,
+                paymentMethod = "نقداً",
+                referenceNumber = "PAY-TEST-01",
+                paidBy = adminUser.fullName
+            )
+            assertTrue(payRes.isSuccess)
+            val empAfterPayroll = db.employeeDao().getById(empId)!!
+            assertEquals(0.0, empAfterPayroll.advancesTotal, 0.01)
+
+            // 4. Worker document request -> Admin approval workflow
+            val docReq = extRepo.submitDocumentRequest(
+                employee = empAfterPayroll,
+                documentType = "شهادة العمل",
+                projectName = proj.name,
+                requestedBy = empAfterPayroll.fullName,
+                autoApprove = false
+            )
+            assertEquals("قيد المراجعة", docReq.status)
+            extRepo.approveDocumentRequest(docReq, adminUser.fullName, "/tmp/cert.pdf")
+            val allDocs = extRepo.documentRequests.first()
+            assertEquals("مصادق عليه", allDocs.first { it.id == docReq.id }.status)
+        } finally {
+            db.close()
+        }
     }
 }

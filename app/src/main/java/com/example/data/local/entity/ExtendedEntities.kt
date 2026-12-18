@@ -272,3 +272,65 @@ data class CurrencyRateEntity(
     val source: String = "البنك المركزي / سعر مرجعي",
     val updatedAt: String
 )
+
+@Entity(tableName = "stock_movements")
+data class StockMovementEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val materialId: Long,
+    val materialName: String,
+    val movementType: String, // PURCHASE_IN | PROJECT_ISSUE | RETURN | DAMAGE_LOSS
+    val quantity: Double,
+    val unit: String,
+    val unitPrice: Double = 0.0,
+    val totalValue: Double = quantity * unitPrice,
+    val projectName: String = "",
+    val supplierName: String = "",
+    val warehouseName: String = "",
+    val date: String,
+    val recordedBy: String = "",
+    val notes: String = "",
+    val ledgerLinked: Boolean = false,
+    val companyId: String = DEFAULT_COMPANY_ID
+)
+
+@Entity(tableName = "purchase_orders")
+data class PurchaseOrderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val orderNumber: String,
+    val supplierName: String,
+    val projectName: String = "",
+    val materialId: Long? = null,
+    val materialName: String,
+    val quantity: Double,
+    val unit: String = "قطعة",
+    val unitPrice: Double,
+    val totalAmount: Double = quantity * unitPrice,
+    val paidAmount: Double = 0.0,
+    val currency: String = "د.ج",
+    val paymentMethod: String = "نقداً",
+    val orderDate: String,
+    val status: String = "مكتمل", // مكتمل | مستلم جزئياً | قيد الانتظار | ملغى
+    val notes: String = "",
+    val companyId: String = DEFAULT_COMPANY_ID
+)
+
+@Entity(tableName = "professional_document_requests")
+data class ProfessionalDocumentRequestEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val requestNumber: String,
+    val employeeId: Long,
+    val employeeName: String,
+    val professionalCode: String = "",
+    val documentType: String, // شهادة العمل | شهادة الأجر | كشف الراتب | شهادة الخبرة | شهادة العمل في مشروع | شهادة العمل عند انتهاء العلاقة المهنية
+    val projectName: String = "",
+    val status: String = "قيد المراجعة", // قيد المراجعة | مصادق عليه | مرفوض
+    val requestedBy: String = "",
+    val requestedAt: Long = System.currentTimeMillis(),
+    val approvedBy: String = "",
+    val approvedAt: Long? = null,
+    val rejectionReason: String = "",
+    val pdfFilePath: String = "",
+    val notes: String = "",
+    val companyId: String = DEFAULT_COMPANY_ID
+)
+

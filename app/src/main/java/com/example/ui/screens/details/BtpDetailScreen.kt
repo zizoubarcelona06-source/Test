@@ -75,6 +75,7 @@ import com.example.data.local.entity.ExpenseEntity
 import com.example.data.local.entity.InvoiceEntity
 import com.example.data.local.entity.MaterialEntity
 import com.example.data.local.entity.PayrollWorkerItemEntity
+import com.example.data.local.entity.ProfessionalDocumentRequestEntity
 import com.example.data.local.entity.ProjectEntity
 import com.example.data.local.entity.ScheduleTaskEntity
 import com.example.data.local.entity.SiteEntity
@@ -161,6 +162,10 @@ fun BtpEntityDetailScreen(
     onSaveExtendedEquipment: (EquipmentEntity, recordPurchaseExpense: Boolean) -> Unit = { _, _ -> },
     onRecordMaintenance: (EquipmentMaintenanceLogEntity) -> Unit = {},
     onRecordMovement: (EquipmentMovementEntity) -> Unit = {},
+    documentRequests: List<ProfessionalDocumentRequestEntity> = emptyList(),
+    onSubmitDocumentRequest: (EmployeeEntity, documentType: String, projectName: String, notes: String, autoApprove: Boolean) -> Unit = { _, _, _, _, _ -> },
+    onApproveDocumentRequest: (request: ProfessionalDocumentRequestEntity, pdfPath: String) -> Unit = { _, _ -> },
+    onRejectDocumentRequest: (request: ProfessionalDocumentRequestEntity, reason: String) -> Unit = { _, _ -> },
     onFeedback: (String) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
@@ -425,11 +430,17 @@ fun BtpEntityDetailScreen(
                     attendanceLogs = attendanceLogs.filter { it.employeeId == employee.id },
                     transactions = workerTransactions.filter { it.employeeId == employee.id },
                     payrollHistory = payrollItems.filter { it.employeeId == employee.id },
+                    documentRequests = documentRequests.filter { it.employeeId == employee.id },
                     permissions = permissions,
                     currentUserFullName = currentUserFullName,
                     onUpdateEmployee = onSaveEmployee,
                     onRecordAttendance = { st, h, ot, n -> onRecordAttendance(employee, st, h, ot, n) },
                     onRecordTransaction = { t, amt, d, np, ns, rd, rt -> onRecordWorkerTransaction(employee, t, amt, d, np, ns, rd, rt) },
+                    onSubmitDocumentRequest = { docType, proj, notes, autoApprove ->
+                        onSubmitDocumentRequest(employee, docType, proj, notes, autoApprove)
+                    },
+                    onApproveDocumentRequest = onApproveDocumentRequest,
+                    onRejectDocumentRequest = onRejectDocumentRequest,
                     onFeedback = onFeedback
                 )
                 DetailActionsFooter(

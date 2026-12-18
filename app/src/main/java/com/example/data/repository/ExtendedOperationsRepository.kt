@@ -15,8 +15,11 @@ import com.example.data.local.entity.FinancialLedgerEntity
 import com.example.data.local.entity.PayrollBatchEntity
 import com.example.data.local.entity.PayrollPaymentEntity
 import com.example.data.local.entity.PayrollWorkerItemEntity
+import com.example.data.local.entity.ProfessionalDocumentRequestEntity
 import com.example.data.local.entity.ProjectTenderEntity
+import com.example.data.local.entity.PurchaseOrderEntity
 import com.example.data.local.entity.SiteDailyLogEntity
+import com.example.data.local.entity.StockMovementEntity
 import com.example.data.local.entity.VehicleEntity
 import com.example.data.local.entity.VehicleTripLogEntity
 import com.example.data.local.entity.WarehouseEntity
@@ -79,6 +82,16 @@ class ExtendedOperationsRepository(
         db.financialAuditLogDao().observeByCompany(it)
     }
     val currencyRates: Flow<List<CurrencyRateEntity>> = db.currencyRateDao().observeAll()
+
+    val stockMovements: Flow<List<StockMovementEntity>> = activeCompanyId.flatMapLatest {
+        db.stockMovementDao().observeByCompany(it)
+    }
+    val purchaseOrders: Flow<List<PurchaseOrderEntity>> = activeCompanyId.flatMapLatest {
+        db.purchaseOrderDao().observeByCompany(it)
+    }
+    val documentRequests: Flow<List<ProfessionalDocumentRequestEntity>> = activeCompanyId.flatMapLatest {
+        db.professionalDocumentRequestDao().observeByCompany(it)
+    }
 
     fun observeAttendanceForEmployee(employeeId: Long): Flow<List<WorkerAttendanceLogEntity>> =
         db.workerAttendanceDao().observeForEmployee(employeeId)
@@ -266,10 +279,20 @@ class ExtendedOperationsRepository(
         }
 
         val opNum = nextOperationNumber("PAY")
+        val targetPeriod = periodLabel.trim().ifBlank { Formatters.todayDate().take(7) }
+        val existingBatches = db.payrollBatchDao().getAll()
+            .filter { it.companyId == cid && it.periodLabel == targetPeriod && it.status != "ملغى" }
+        val alreadyBilledEmployeeIds = existingBatches.flatMap { batch ->
+            db.payrollWorkerItemDao().getForBatch(batch.id).map { it.employeeId }
+        }.toSet()
+
         val itemsDraft = targeted.map { emp ->
             val gross = emp.estimatedMonthlyGross
-            val net = (gross + emp.bonusesTotal - emp.advancesTotal - emp.deductionsTotal)
-                .coerceAtLeast(0.0)
+            val alreadyBilledInPeriod = emp.id in alreadyBilledEmployeeIds
+            val adv = if (alreadyBilledInPeriod) 0.0 else emp.advancesTotal
+            val ded = if (alreadyBilledInPeriod) 0.0 else emp.deductionsTotal
+            val bon = if (alreadyBilledInPeriod) 0.0 else emp.bonusesTotal
+            val net = (gross + bon - adv - ded).coerceAtLeast(0.0)
             val rate = when (emp.wageType) {
                 "ساعي" -> if (emp.hourlyRate > 0.0) emp.hourlyRate else emp.dailyWage / 8.0
                 "شهري" -> if (emp.monthlySalary > 0.0) emp.monthlySalary else emp.dailyWage * 26.0
@@ -285,9 +308,9 @@ class ExtendedOperationsRepository(
                 workedDays = emp.workedDays,
                 workedHours = emp.workedHours,
                 grossWage = gross,
-                advancesDeducted = emp.advancesTotal,
-                deductionsAmount = emp.deductionsTotal,
-                bonusesAmount = emp.bonusesTotal,
+                advancesDeducted = adv,
+                deductionsAmount = ded,
+                bonusesAmount = bon,
                 netDue = net,
                 paidAmount = 0.0,
                 status = "مستحق",
@@ -948,5 +971,237 @@ class ExtendedOperationsRepository(
         val match = db.projectDao().getAllByCompany(companyId)
             .firstOrNull { it.name.equals(projectName, ignoreCase = true) } ?: return
         db.projectDao().update(match.copy(spentAmount = match.spentAmount + deltaDzd))
+    }
+
+    // -------------------------------------------------------------------------
+    // Stock Movements Ledger, Purchases & Professional Worker Documents
+    // -------------------------------------------------------------------------
+    suspend fun recordStockMovement(
+        materialId: Long,
+        movementType: String, // PURCHASE_IN | PROJECT_ISSUE | RETURN | DAMAGE_LOSS
+        quantity: Double,
+        projectName: String = "",
+        supplierName: String = "",
+        warehouseName: String = "",
+        recordedBy: String = "",
+        notes: String = "",
+        date: String = Formatters.todayDate()
+    ): Result<StockMovementEntity> {
+        if (quantity <= 0.0) {
+            return Result.failure(IllegalArgumentException("الكمية يجب أن تكون أكبر من صفر"))
+        }
+        val mat = db.materialDao().getById(materialId)
+            ?: return Result.failure(IllegalStateException("المادة غير موجودة"))
+        val cid = mat.companyId.ifBlank { activeCompanyId.value }
+
+        val isOutgoing = movementType == "PROJECT_ISSUE" || movementType == "DAMAGE_LOSS"
+        if (isOutgoing && mat.quantityInStock < quantity) {
+            return Result.failure(IllegalStateException("الكمية المطلوبة ($quantity) تتجاوز المتوفر في المخزون (${mat.quantityInStock})"))
+        }
+        val newBalance = if (isOutgoing) mat.quantityInStock - quantity else mat.quantityInStock + quantity
+        db.materialDao().update(mat.copy(quantityInStock = newBalance))
+
+        val totalVal = quantity * mat.unitPrice
+        val movement = StockMovementEntity(
+            materialId = mat.id,
+            materialName = mat.name,
+            movementType = movementType,
+            quantity = quantity,
+            unit = mat.unit,
+            unitPrice = mat.unitPrice,
+            totalValue = totalVal,
+            projectName = projectName.trim(),
+            supplierName = supplierName.ifBlank { mat.supplierName },
+            warehouseName = warehouseName.ifBlank { mat.warehouseLocation },
+            date = date,
+            recordedBy = recordedBy.trim(),
+            notes = notes.trim(),
+            ledgerLinked = totalVal > 0.0 && (movementType == "PROJECT_ISSUE" || movementType == "PURCHASE_IN"),
+            companyId = cid
+        )
+        val movId = db.stockMovementDao().insert(movement)
+        val saved = movement.copy(id = movId)
+
+        if (movementType == "PROJECT_ISSUE" && projectName.isNotBlank() && totalVal > 0.0) {
+            val sourceKey = "STOCK_ISSUE:$movId"
+            postToLedgerInternal(
+                operationType = "EXPENSE",
+                category = "شراء مواد البناء",
+                title = "صرف مخزني لمشروع ($projectName): ${mat.name} ($quantity ${mat.unit})",
+                amount = totalVal,
+                currency = "د.ج",
+                projectName = projectName,
+                department = "المخازن والمخزون",
+                beneficiary = projectName,
+                recordedBy = recordedBy.ifBlank { "مسؤول المخازن" },
+                approvedBy = recordedBy,
+                date = date,
+                paymentMethod = "مخزون",
+                paymentStatus = "مصروف داخلي",
+                documentRef = "STK-$movId",
+                isApproved = true,
+                sourceKey = sourceKey,
+                notes = notes,
+                companyId = cid
+            )
+            recalculateProjectSpent(projectName, totalVal, cid)
+        }
+        onSyncRecord("STOCK_MOVEMENT", movId, "CREATE", "${mat.name} ($movementType: $quantity)")
+        return Result.success(saved)
+    }
+
+    suspend fun savePurchaseOrder(
+        order: PurchaseOrderEntity,
+        recordedBy: String
+    ): Long {
+        val cid = activeCompanyId.value
+        val isCreate = order.id == 0L
+        val opNum = if (order.orderNumber.isBlank()) {
+            val count = db.purchaseOrderDao().countByCompany(cid) + 1
+            String.format(Locale.US, "PO-%s-%04d", Formatters.todayDate().take(4).ifBlank { "2026" }, count)
+        } else order.orderNumber
+
+        val computedTotal = order.quantity * order.unitPrice
+        val scoped = order.copy(
+            orderNumber = opNum,
+            totalAmount = computedTotal,
+            companyId = cid
+        )
+        val poId = if (isCreate) db.purchaseOrderDao().insert(scoped) else {
+            db.purchaseOrderDao().update(scoped)
+            scoped.id
+        }
+
+        if (isCreate && scoped.status == "مكتمل") {
+            val matId = scoped.materialId
+            if (matId != null) {
+                recordStockMovement(
+                    materialId = matId,
+                    movementType = "PURCHASE_IN",
+                    quantity = scoped.quantity,
+                    projectName = scoped.projectName,
+                    supplierName = scoped.supplierName,
+                    recordedBy = recordedBy,
+                    notes = "طلب شراء رقم $opNum",
+                    date = scoped.orderDate
+                )
+            }
+            if (computedTotal > 0.0) {
+                val sourceKey = "PURCHASE:$poId"
+                val ledger = postToLedgerInternal(
+                    operationType = "EXPENSE",
+                    category = "المشتريات",
+                    title = "شراء (${scoped.materialName} × ${scoped.quantity}) — ${scoped.supplierName}",
+                    amount = computedTotal,
+                    currency = scoped.currency,
+                    projectName = scoped.projectName,
+                    department = "المشتريات",
+                    beneficiary = scoped.supplierName,
+                    recordedBy = recordedBy,
+                    approvedBy = recordedBy,
+                    date = scoped.orderDate,
+                    paymentMethod = scoped.paymentMethod,
+                    paymentStatus = if (scoped.paidAmount >= computedTotal) "مدفوع" else "مدفوع جزئياً",
+                    documentRef = opNum,
+                    isApproved = true,
+                    sourceKey = sourceKey,
+                    notes = scoped.notes,
+                    companyId = cid
+                )
+                val rates = db.currencyRateDao().getAll()
+                val exRate = CurrencyAndWordsHelper.resolveRateToDzd(scoped.currency, rates)
+                db.expenseDao().insert(
+                    ExpenseEntity(
+                        title = "مشتريات $opNum: ${scoped.materialName}",
+                        category = "شراء مواد البناء",
+                        amount = computedTotal,
+                        date = scoped.orderDate,
+                        projectName = scoped.projectName.ifBlank { "-" },
+                        paymentMethod = scoped.paymentMethod,
+                        notes = scoped.notes,
+                        companyId = cid,
+                        currency = scoped.currency,
+                        exchangeRate = exRate,
+                        baseAmount = computedTotal * exRate,
+                        department = "المشتريات",
+                        beneficiary = scoped.supplierName,
+                        recordedBy = recordedBy,
+                        status = "مصادق",
+                        ledgerEntryId = ledger.id,
+                        sourceRefKey = sourceKey
+                    )
+                )
+            }
+        }
+        onSyncRecord("PURCHASE_ORDER", poId, if (isCreate) "CREATE" else "UPDATE", "$opNum - ${scoped.materialName}")
+        return poId
+    }
+
+    suspend fun submitDocumentRequest(
+        employee: EmployeeEntity,
+        documentType: String,
+        projectName: String,
+        requestedBy: String,
+        notes: String = "",
+        autoApprove: Boolean = false,
+        approverName: String = ""
+    ): ProfessionalDocumentRequestEntity {
+        val cid = employee.companyId.ifBlank { activeCompanyId.value }
+        val count = db.professionalDocumentRequestDao().countByCompany(cid) + 1
+        val reqNum = String.format(Locale.US, "DOC-%s-%04d", Formatters.todayDate().take(4).ifBlank { "2026" }, count)
+        val empCode = employee.professionalCode.ifBlank { "EMP-${1000 + employee.id}" }
+        val status = if (autoApprove) "مصادق عليه" else "قيد المراجعة"
+        val now = System.currentTimeMillis()
+        val req = ProfessionalDocumentRequestEntity(
+            requestNumber = reqNum,
+            employeeId = employee.id,
+            employeeName = employee.fullName,
+            professionalCode = empCode,
+            documentType = documentType,
+            projectName = projectName.ifBlank { employee.assignedProjectName },
+            status = status,
+            requestedBy = requestedBy.ifBlank { employee.fullName },
+            requestedAt = now,
+            approvedBy = if (autoApprove) approverName.ifBlank { requestedBy } else "",
+            approvedAt = if (autoApprove) now else null,
+            notes = notes.trim(),
+            companyId = cid
+        )
+        val id = db.professionalDocumentRequestDao().insert(req)
+        val saved = req.copy(id = id)
+        onSyncRecord("DOC_REQUEST", id, "CREATE", "$reqNum ($documentType - ${employee.fullName})")
+        return saved
+    }
+
+    suspend fun approveDocumentRequest(
+        request: ProfessionalDocumentRequestEntity,
+        approverName: String,
+        pdfPath: String = ""
+    ): ProfessionalDocumentRequestEntity {
+        val updated = request.copy(
+            status = "مصادق عليه",
+            approvedBy = approverName.trim(),
+            approvedAt = System.currentTimeMillis(),
+            pdfFilePath = pdfPath.ifBlank { request.pdfFilePath }
+        )
+        db.professionalDocumentRequestDao().update(updated)
+        onSyncRecord("DOC_REQUEST", request.id, "UPDATE", "${request.requestNumber} APPROVED")
+        return updated
+    }
+
+    suspend fun rejectDocumentRequest(
+        request: ProfessionalDocumentRequestEntity,
+        approverName: String,
+        reason: String
+    ): ProfessionalDocumentRequestEntity {
+        val updated = request.copy(
+            status = "مرفوض",
+            approvedBy = approverName.trim(),
+            approvedAt = System.currentTimeMillis(),
+            rejectionReason = reason.trim()
+        )
+        db.professionalDocumentRequestDao().update(updated)
+        onSyncRecord("DOC_REQUEST", request.id, "UPDATE", "${request.requestNumber} REJECTED")
+        return updated
     }
 }

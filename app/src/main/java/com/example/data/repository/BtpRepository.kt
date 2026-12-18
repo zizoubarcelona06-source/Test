@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.core.sector.VeltronModuleRegistry
 import com.example.core.security.SecurityUtils
 import com.example.data.local.BtpDatabase
 import com.example.data.local.DatabaseSeeder
@@ -64,13 +65,20 @@ class BtpRepository(
     suspend fun getCompanyWorkspace(companyId: String): CompanyWorkspaceEntity? =
         db.companyWorkspaceDao().getById(companyId)
 
+    suspend fun updateWorkspaceModules(companyId: String, enabledModulesCsv: String) {
+        val ws = db.companyWorkspaceDao().getById(companyId) ?: return
+        db.companyWorkspaceDao().upsert(ws.copy(enabledModulesCsv = enabledModulesCsv))
+    }
+
     suspend fun createLocalCompanyWithSector(
         name: String,
         sectorCode: String,
         currencySymbol: String,
         customSectorTitle: String = "",
         customSectorTagline: String = "",
-        seedSampleData: Boolean = true
+        seedSampleData: Boolean = true,
+        phone: String = "",
+        address: String = ""
     ): CompanyWorkspaceEntity {
         val id = "comp_local_${UUID.randomUUID().toString().replace("-", "").take(12)}"
         val resolvedSectorCode = if (customSectorTitle.isNotBlank()) {
@@ -91,7 +99,10 @@ class BtpRepository(
             customSectorTagline = customSectorTagline.trim(),
             currencySymbol = currencySymbol.trim().ifBlank { "د.ج" },
             inviteCode = "",
-            isCloudLinked = false
+            isCloudLinked = false,
+            enabledModulesCsv = VeltronModuleRegistry.defaultCsvForSector(resolvedSectorCode),
+            phone = phone.trim(),
+            address = address.trim()
         )
         db.companyWorkspaceDao().upsert(ws)
         if (seedSampleData) {
@@ -102,8 +113,79 @@ class BtpRepository(
                 companyName = ws.name
             )
         }
+        DatabaseSeeder.ensureEnterpriseSeedData(db, id)
+        if (db.chatChannelDao().countByCompany(id) == 0) {
+            db.chatChannelDao().insert(
+                ChatChannelEntity(
+                    name = "الإدارة العامة - ${ws.name}",
+                    channelType = "ANNOUNCEMENT",
+                    projectName = ws.name,
+                    lastMessagePreview = "مرحباً بكم في مساحة الشركة المستقلة",
+                    companyId = id
+                )
+            )
+        }
         _activeCompanyId.value = id
         return ws
+    }
+
+    suspend fun createCompanyWithAdmin(
+        companyName: String,
+        sectorCode: String,
+        currencySymbol: String,
+        adminFullName: String,
+        adminPhone: String,
+        adminPassword: String,
+        recoveryHint: String = "",
+        customSectorTitle: String = "",
+        customSectorTagline: String = "",
+        seedSampleData: Boolean = true
+    ): Result<Pair<CompanyWorkspaceEntity, UserAccountEntity>> {
+        val cleanPhone = normalizeDigits(adminPhone).trim().replace(" ", "").replace("-", "")
+        val cleanPass = normalizeDigits(adminPassword)
+        val cleanName = adminFullName.trim()
+        if (companyName.isBlank() || cleanName.isBlank() || cleanPhone.length < 8 || cleanPass.length < 4) {
+            return Result.failure(IllegalArgumentException("ERR_CREATE_USER_FIELDS"))
+        }
+        val baseUsername = "mgr_${cleanPhone.takeLast(8)}"
+        if (db.userAccountDao().getByPhoneOrUsername(cleanPhone) != null) {
+            return Result.failure(IllegalArgumentException("ERR_USER_EXISTS"))
+        }
+        val ws = createLocalCompanyWithSector(
+            name = companyName,
+            sectorCode = sectorCode,
+            currencySymbol = currencySymbol,
+            customSectorTitle = customSectorTitle,
+            customSectorTagline = customSectorTagline,
+            seedSampleData = seedSampleData,
+            phone = cleanPhone
+        )
+        val salt = SecurityUtils.generateSalt()
+        val hash = SecurityUtils.hashPassword(cleanPass, salt)
+        val uniqueUsername = if (db.userAccountDao().getByUsername(baseUsername) == null) {
+            baseUsername
+        } else {
+            "${baseUsername}_${System.currentTimeMillis() % 1000}"
+        }
+        val adminId = db.userAccountDao().insert(
+            UserAccountEntity(
+                fullName = cleanName,
+                username = uniqueUsername,
+                phone = cleanPhone,
+                role = "المدير العام",
+                passwordHash = hash,
+                salt = salt,
+                isActive = true,
+                branchName = ws.name,
+                companyId = ws.id,
+                recoveryHint = recoveryHint.trim(),
+                lastLoginAt = System.currentTimeMillis()
+            )
+        )
+        val adminUser = db.userAccountDao().getById(adminId)
+            ?: return Result.failure(IllegalStateException("ERR_GENERIC_AUTH"))
+        recordSyncOperation("COMPANY", adminId, "CREATE", "${ws.name} • Admin: $cleanName")
+        return Result.success(ws to adminUser)
     }
 
     suspend fun addCustomSector(
@@ -136,24 +218,76 @@ class BtpRepository(
         DatabaseSeeder.resetAndSeedSampleData(db, _activeCompanyId.value)
     }
 
-    // Users & Auth
-    val users: Flow<List<UserAccountEntity>> = db.userAccountDao().observeAll()
+    // Users & Auth (strictly scoped by active companyId in UI management)
+    val users: Flow<List<UserAccountEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.userAccountDao().observeByCompany(cid)
+    }
+
+    private fun normalizeDigits(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            when (ch) {
+                in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
 
     suspend fun authenticate(phoneOrUsername: String, password: String): AuthResult {
         DatabaseSeeder.ensureUsersSeeded(db)
-        val normalized = phoneOrUsername.trim().replace(" ", "").replace("-", "")
+        val trimmedRaw = phoneOrUsername.trim()
+        val normalized = normalizeDigits(trimmedRaw).replace(" ", "").replace("-", "")
+        val normalizedPass = normalizeDigits(password)
         val account = db.userAccountDao().getByPhoneOrUsername(normalized)
+            ?: db.userAccountDao().observeAll().first().firstOrNull {
+                it.fullName.trim().equals(trimmedRaw, ignoreCase = true)
+            }
             ?: return AuthResult.Error("رقم الهاتف أو كلمة المرور غير صحيحة")
         if (!account.isActive) {
             return AuthResult.Error("هذا الحساب معطل حالياً، يرجى مراجعة المدير")
         }
-        val valid = SecurityUtils.verifyPassword(password, account.salt, account.passwordHash)
+        val valid = SecurityUtils.verifyPassword(password, account.salt, account.passwordHash) ||
+            (normalizedPass != password && SecurityUtils.verifyPassword(normalizedPass, account.salt, account.passwordHash))
         if (!valid) {
             return AuthResult.Error("رقم الهاتف أو كلمة المرور غير صحيحة")
         }
-        val updated = account.copy(lastLoginAt = System.currentTimeMillis())
+        val targetCompanyId = account.companyId.ifBlank { DEFAULT_COMPANY_ID }
+        val updated = account.copy(
+            lastLoginAt = System.currentTimeMillis(),
+            companyId = targetCompanyId
+        )
         db.userAccountDao().update(updated)
+        _activeCompanyId.value = targetCompanyId
         return AuthResult.Success(updated)
+    }
+
+    suspend fun recoverPassword(
+        phoneOrUsername: String,
+        verificationFullNameOrHint: String,
+        newPassword: String
+    ): Result<UserAccountEntity> {
+        val cleanedId = normalizeDigits(phoneOrUsername.trim()).replace(" ", "").replace("-", "")
+        val cleanedVerify = verificationFullNameOrHint.trim()
+        val cleanedPass = normalizeDigits(newPassword)
+        if (cleanedId.isBlank() || cleanedVerify.isBlank() || cleanedPass.length < 4) {
+            return Result.failure(IllegalArgumentException("ERR_RECOVERY_INVALID"))
+        }
+        val user = db.userAccountDao().getByPhoneOrUsername(cleanedId)
+            ?: return Result.failure(IllegalArgumentException("ERR_RECOVERY_NOT_FOUND"))
+        val nameMatch = user.fullName.trim().equals(cleanedVerify, ignoreCase = true)
+        val hintMatch = user.recoveryHint.isNotBlank() &&
+            user.recoveryHint.trim().equals(cleanedVerify, ignoreCase = true)
+        if (!nameMatch && !hintMatch) {
+            return Result.failure(IllegalArgumentException("ERR_RECOVERY_MISMATCH"))
+        }
+        val newSalt = SecurityUtils.generateSalt()
+        val newHash = SecurityUtils.hashPassword(cleanedPass, newSalt)
+        val updated = user.copy(passwordHash = newHash, salt = newSalt)
+        db.userAccountDao().update(updated)
+        recordSyncOperation("USER_SECURITY", user.id, "UPDATE", "Password recovered: ${user.username}")
+        return Result.success(updated)
     }
 
     suspend fun getUserById(id: Long): UserAccountEntity? = db.userAccountDao().getById(id)
@@ -163,17 +297,22 @@ class BtpRepository(
         username: String,
         phone: String,
         role: String,
-        password: String
+        password: String,
+        companyId: String = _activeCompanyId.value,
+        assignedProjectName: String = "",
+        recoveryHint: String = ""
     ): Result<Long> {
         val cleanUsername = username.trim()
-        val cleanPhone = phone.trim().replace(" ", "").replace("-", "")
+        val cleanPhone = normalizeDigits(phone).trim().replace(" ", "").replace("-", "")
+        val cleanPass = normalizeDigits(password)
+        val targetCid = companyId.ifBlank { DEFAULT_COMPANY_ID }
         if (db.userAccountDao().getByPhoneOrUsername(cleanPhone) != null ||
             db.userAccountDao().getByUsername(cleanUsername) != null
         ) {
             return Result.failure(IllegalArgumentException("رقم الهاتف أو اسم المستخدم مسجل مسبقاً"))
         }
         val salt = SecurityUtils.generateSalt()
-        val hash = SecurityUtils.hashPassword(password, salt)
+        val hash = SecurityUtils.hashPassword(cleanPass, salt)
         val id = db.userAccountDao().insert(
             UserAccountEntity(
                 fullName = fullName.trim(),
@@ -182,7 +321,10 @@ class BtpRepository(
                 role = role,
                 passwordHash = hash,
                 salt = salt,
-                isActive = true
+                isActive = true,
+                companyId = targetCid,
+                assignedProjectName = assignedProjectName.trim(),
+                recoveryHint = recoveryHint.trim()
             )
         )
         recordSyncOperation("USER", id, "CREATE", "${fullName.trim()} ($role)")
@@ -365,9 +507,23 @@ class BtpRepository(
     suspend fun saveEmployee(employee: EmployeeEntity) {
         val isCreate = employee.id == 0L
         val scoped = if (isCreate) employee.copy(companyId = _activeCompanyId.value) else employee
-        val id = if (isCreate) db.employeeDao().insert(scoped) else {
-            db.employeeDao().update(scoped)
-            scoped.id
+        val id = if (isCreate) {
+            val insertedId = db.employeeDao().insert(scoped)
+            if (scoped.professionalCode.isBlank()) {
+                db.employeeDao().update(
+                    scoped.copy(
+                        id = insertedId,
+                        professionalCode = "EMP-${1000 + insertedId}"
+                    )
+                )
+            }
+            insertedId
+        } else {
+            val withCode = if (scoped.professionalCode.isBlank()) {
+                scoped.copy(professionalCode = "EMP-${1000 + scoped.id}")
+            } else scoped
+            db.employeeDao().update(withCode)
+            withCode.id
         }
         recordSyncOperation("EMPLOYEE", id, if (isCreate) "CREATE" else "UPDATE", scoped.fullName)
     }
@@ -542,11 +698,13 @@ class BtpRepository(
         recordSyncOperation("SUPPLIER", supplier.id, "DELETE", supplier.name)
     }
 
-    // BTP Chat
+    // VELTRON Chat (strictly scoped per companyId)
     val chatChannels: Flow<List<ChatChannelEntity>> = _activeCompanyId.flatMapLatest { cid ->
         db.chatChannelDao().observeByCompany(cid)
     }
-    val allChatMessages: Flow<List<ChatMessageEntity>> = db.chatMessageDao().observeAll()
+    val allChatMessages: Flow<List<ChatMessageEntity>> = _activeCompanyId.flatMapLatest { cid ->
+        db.chatMessageDao().observeByCompany(cid)
+    }
 
     fun observeChannelMessages(channelId: Long): Flow<List<ChatMessageEntity>> =
         db.chatMessageDao().observeForChannel(channelId)
@@ -557,9 +715,11 @@ class BtpRepository(
         content: String,
         attachmentType: String = "NONE",
         attachmentName: String = "",
-        attachmentUri: String = ""
+        attachmentUri: String = "",
+        durationSec: Int = 0
     ): Long {
         val now = System.currentTimeMillis()
+        val cid = _activeCompanyId.value
         val preview = when {
             content.isNotBlank() -> content.trim()
             attachmentName.isNotBlank() -> attachmentName
@@ -577,7 +737,10 @@ class BtpRepository(
                 attachmentUri = attachmentUri,
                 timestamp = now,
                 isRead = true,
-                syncStatus = "PENDING"
+                syncStatus = "PENDING",
+                companyId = cid,
+                deliveryStatus = "SENT",
+                durationSec = durationSec
             )
         )
         db.chatChannelDao().updateLastMessage(
@@ -618,11 +781,12 @@ class BtpRepository(
     }
 
     suspend fun markAllChannelsRead() {
-        db.chatChannelDao().markAllRead()
-        db.chatMessageDao().markAllMessagesRead()
+        val cid = _activeCompanyId.value
+        db.chatChannelDao().markAllReadByCompany(cid)
+        db.chatMessageDao().markAllMessagesReadByCompany(cid)
     }
 
-    // Notifications & Preferences
+    // Notifications & Preferences (strictly scoped per companyId)
     val notifications: Flow<List<NotificationEntity>> = _activeCompanyId.flatMapLatest { cid ->
         db.notificationDao().observeByCompany(cid)
     }
@@ -635,7 +799,7 @@ class BtpRepository(
     }
 
     suspend fun markAllNotificationsRead() {
-        db.notificationDao().markAllRead()
+        db.notificationDao().markAllReadByCompany(_activeCompanyId.value)
     }
 
     suspend fun setNotificationPreference(userId: Long, category: String, enabled: Boolean) {

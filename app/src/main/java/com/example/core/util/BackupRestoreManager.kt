@@ -39,7 +39,7 @@ object BackupRestoreManager {
     suspend fun createFullJsonBackup(context: Context, db: BtpDatabase, companyId: String): Result<BackupSummary> {
         return try {
             val root = JSONObject()
-            root.put("format", "BTP_MANAGER_BACKUP_V6")
+            root.put("format", "VELTRON_MANAGER_BACKUP_V7")
             val now = System.currentTimeMillis()
             root.put("createdAt", now)
             root.put("companyId", companyId)
@@ -54,6 +54,7 @@ object BackupRestoreManager {
                         .put("name", w.name)
                         .put("sectorCode", w.sectorCode)
                         .put("currencySymbol", w.currencySymbol)
+                        .put("enabledModulesCsv", w.enabledModulesCsv)
                 )
                 count++
             }
@@ -215,7 +216,39 @@ object BackupRestoreManager {
             }
             root.put("vehicles", vehArr)
 
-            val file = File(backupsDir(context), "btp_backup_${companyId}_${now}.json")
+            val stockArr = JSONArray()
+            db.stockMovementDao().getAllByCompany(companyId).forEach { sm ->
+                stockArr.put(
+                    JSONObject()
+                        .put("materialName", sm.materialName)
+                        .put("movementType", sm.movementType)
+                        .put("quantity", sm.quantity)
+                        .put("unit", sm.unit)
+                        .put("totalValue", sm.totalValue)
+                        .put("projectName", sm.projectName)
+                        .put("date", sm.date)
+                )
+                count++
+            }
+            root.put("stockMovements", stockArr)
+
+            val poArr = JSONArray()
+            db.purchaseOrderDao().getAllByCompany(companyId).forEach { po ->
+                poArr.put(
+                    JSONObject()
+                        .put("orderNumber", po.orderNumber)
+                        .put("supplierName", po.supplierName)
+                        .put("materialName", po.materialName)
+                        .put("quantity", po.quantity)
+                        .put("totalAmount", po.totalAmount)
+                        .put("orderDate", po.orderDate)
+                        .put("status", po.status)
+                )
+                count++
+            }
+            root.put("purchaseOrders", poArr)
+
+            val file = File(backupsDir(context), "veltron_backup_${companyId}_${now}.json")
             file.writeText(root.toString(2), Charsets.UTF_8)
             Result.success(BackupSummary(file = file, totalRecords = count, createdAt = now))
         } catch (e: Exception) {
